@@ -1,0 +1,140 @@
+# *The Hobbit* portable adventure engine
+
+A portable C version of the game engine of the *The Hobbit* (version 1.1),
+Melbourne House's adventure game. It runs the original Mac versions's own data unchanged:
+the bytecode, text and tables are interpreted exactly as the Mac program does. It
+has two front ends: a plain console, and an SDL3 window with the room pictures.
+
+**No game data is included.** This repository holds only the engine and tools.
+To play you need your own copy of the Mac game, as a disk image; the tools turn it
+into the files the engine reads. Optionally, the room pictures of other versions of
+the game (C64, BBC Micro, MSX, PC) can be shown instead of the Mac's, again made
+from your own copies of those disks.
+
+## *The Hobbit* History
+
+*The Hobbit* was initially developed by Australian software house Beam Software,
+and published by Melbourne House, for the Sinclair ZX Spectrum in 1982.
+
+The text parser, called *Inglish*, was praised on release for its advanced vocabulary
+handling (for the time) which allowed for input to be written in a more intuitive fashion,
+allowing the player to more easily interact with the game world.
+
+It was subsequently ported to the Commodore 64 (both tape and disk versions), IBM PC,
+Apple II, BBC Micro and Oric in 1983, and then the MSX, Amstrad CPC, and Apple Mac later.
+
+The Mac version was the last version published and is unique in that it runs byte-code
+interpreted scripts rather than the game being hard-coded. The tape versions have much
+more primitive graphics than disk versions, probably due to space and load times.
+
+The Inglish parser was subsequently used in the games: Sherlock, The Fellowship of the Ring,
+The Shadows of Mordor and The Crack of Doom.
+
+## What you need
+
+- A C99 compiler and `make`.
+- For the window version: SDL3 (3.4 or later) and SDL3_ttf, with their development
+  files (e.g. Fedora `SDL3-devel SDL3_ttf-devel`, Debian/Ubuntu `libsdl3-dev
+  libsdl3-ttf-dev`), and `pkg-config`.
+- Python 3 for the tools. `extract_mac.py` needs nothing else; the picture tools
+  need Pillow (`pip install pillow`).
+- Your Mac *The Hobbit* 1.1 disk image: the 800K floppy as a raw HFS volume (or a
+  DiskCopy 4.2 image).
+
+## Getting started
+
+    python3 tools/extract_mac.py YOUR_MAC_DISK.dsk data   # makes data/
+    make                                                 # builds src/hobbit and src/hobbit-sdl
+    src/hobbit-sdl                                       # or src/hobbit for the console
+
+`extract_mac.py` finds the game on the disk and writes `data/Hobbit.data` (the
+application's data fork: database, title screen, pictures) and
+`data/CODE_1.bin`, `CODE_2.bin`, `CODE_256.bin`, `CODE_257.bin` (code resources the
+engine takes its built-in messages and start-up values from). The programs look for
+`data/` in the current directory or one level up; or give the directory as the
+last argument.
+
+`make hobbit` or `make hobbit-sdl` builds just one; the console version needs only
+a C compiler.
+
+## Playing
+
+Both versions:
+
+    -t N     time passes after N seconds without input (default 20, as on the Mac;
+             0 waits for ever)
+    -s N     random seed (by default from the clock)
+
+Type commands at the `>` prompt, as in the original ("take the rope", "say to
+thorin "go east"", `@` repeats the last command). `save` and `restore` ask for a
+file name (default `hobbit.sav`).
+
+**Console** (`src/hobbit`): text on stdin/stdout. Each room picture the Mac would
+show is saved as `pictures/roomNN.png` (Spectrum colours) and `roomNN-mac.png` (the
+Mac's black-and-white version); `-p DIR` picks another folder, `-n` turns it off.
+
+**Window** (`src/hobbit-sdl`): the room picture at the top, the text below.
+
+| key | |
+|---|---|
+| Return, Backspace, Escape | enter, edit, clear the line |
+| Up / Down | earlier commands |
+| Page Up / Page Down, mouse wheel | scroll back |
+| F2 | next picture set (see below) |
+| F3 | light text on dark / dark on light |
+
+    --pictures DIR   room pictures from DIR (see below); may be given more than once
+    --set N          start with the N-th picture set
+    --dark           start with light text on dark
+    --font F.ttf     another monospace font;  --size N  its size in points (16)
+
+Text is drawn in Liberation Mono (in `src/fonts`, SIL Open Font Licence), or SDL's
+built-in font if no font is found.
+
+## Pictures from other versions
+
+The engine numbers its pictures by room. These tools decode the other versions'
+pictures from your own disk images into a folder of `roomNN.png` with the same
+numbering (and the title screen as `title.png`), exactly as each game draws them:
+
+| version | your disk image(s) | command |
+|---|---|---|
+| Commodore 64 (disk) | both disks, `.D64` | `python3 tools/c64pic.py DISK_A.D64 DISK_B.D64 pictures-c64` |
+| BBC Micro (DFS) | the picture disk, `.ssd` | `python3 tools/bbcpic.py PICTURE_DISK.ssd pictures-bbc [C64_DISK_B.D64]` |
+| BBC Micro title | the game disk, `.ssd` | `python3 tools/bbcpic.py --title GAME_DISK.ssd pictures-bbc/title.png` |
+| MSX (disk) | the 720K disk, `.dsk` | `python3 tools/msxpic.py DISK.dsk pictures-msx` |
+| PC (booter) | `HOBBIT.DAT`, the 360K disk | `python3 tools/dospic.py HOBBIT.DAT pictures-dos` |
+
+Then, for example:
+
+    src/hobbit-sdl --pictures pictures-c64 --pictures pictures-dos
+
+F2 cycles through the folders given, the Mac's own pictures in colour, and the Mac's
+pictures as it showed them (black and white). Any size of picture works: a plain
+border is cut off and each is fitted to the size the Mac's is shown at. A room a
+folder has no picture for (the MSX has 22) shows the Mac's.
+
+Notes on the versions:
+
+- The C64, BBC and PC pictures are the same drawings as the Mac's, made of lines
+  and fills; the C64 and BBC colour them in 8×8 cells (the colour "bleed"), the PC
+  in three dithered colour layers. The MSX has its own simpler drawings for 22
+  rooms.
+- The BBC's picture data is the C64's. Some copies of the BBC picture disk have
+  lost part of the end-scene picture; given a C64 disk B, `bbcpic.py` takes that
+  picture from it.
+- `c64pic.py ... --no-fills` draws the C64 pictures as line art only.
+
+## Layout
+
+    src/        the engine (C99): game code, console.c and sdl.c front ends, fonts/
+    tools/      extract_mac.py, and the picture decoders (c64pic, bbcpic + teletext,
+                msxpic, dospic + hobbitpic)
+    docs/       internals.md: how the engine is organised
+    data/       made by extract_mac.py from your disk; not part of the repository
+
+## Licence
+
+This repository's code is under the MIT licence (`LICENSE`). The bundled font is
+under the SIL Open Font Licence (`src/fonts/`). The game, its text and pictures
+belong to their rights holders and are not part of this repository.

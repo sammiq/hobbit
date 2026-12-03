@@ -1,0 +1,36 @@
+# Nothing generated or copyrighted belongs in this repository.
+
+# your own game files (made by tools/extract_mac.py) and pictures made from your disks
+data/
+pictures/
+pictures-*/
+*.sav
+
+# disk images
+*.dsk
+*.DSK
+*.d64
+*.D64
+*.ssd
+*.SSD
+*.dat
+*.DAT
+*.img
+*.hfs
+
+# build output, wherever it is built
+*.o
+*.obj
+*.a
+*.exe
+*.pdb
+*.dSYM/
+hobbit
+hobbit-sdl
+core
+core.*
+
+# test output (hobbit-sdl --shot) and Python caches
+*.bmp
+__pycache__/
+*.pyc
