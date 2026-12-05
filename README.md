@@ -84,15 +84,19 @@ thorin "go east"", `@` repeats the last command). `save` and `restore` ask for a
 file name (default `hobbit.sav`, `fellowship1.sav`, `fellowship2.sav`, `shadows.sav`, `crack.sav`).
 
 *The Fellowship of the Ring* starts by asking which hobbits you play: type their
-names ("frodo sam"). At the end of part 1 the game offers to save the ending
-(default `fellowship.end`). Part 2 offers to load it when it starts, so the
-hobbits and what they carry go on from part 1.
+names with "and" or commas between them ("frodo and sam", "frodo, sam, pippin";
+"frodo sam" gives just Frodo). "become sam" switches between them. At the end
+of part 1 the game offers to save the ending (default `fellowship.end`). Part 2
+offers to load it when it starts, so the hobbits and what they carry go on from
+part 1.
 
 *The Shadows of Mordor* asks which characters you play ("frodo", "sam" or "frodo
 and sam") and tells the story in the third person. "become sam" switches
-character. The Mac lists the characters in a Become menu, which the port shows as
-a line such as `(Menu: You are Frodo. Become Sam.)`. *The Crack of Doom* is played
-as Sam.
+character. The Mac lists the characters in a Become menu. In the console the
+prompt names your character (`Frodo> `), and the characters are listed when the
+game starts or the list changes. In the window they appear in a strip under the
+picture, with yours highlighted; F5, F6 and so on, or a click, switches to
+another. *The Crack of Doom* is played as Sam.
 
 **Console** (`src/hobbit`): text on stdin/stdout. Each room picture the Mac would
 show is saved as `pictures/roomNN.png` in its own colours and as `roomNN-mac.png` (the
@@ -111,6 +115,7 @@ only as `roomNN-mac.png`; in the window, F2's colour set shows them too.
 | Page Up / Page Down, mouse wheel | scroll back |
 | F2 | next picture set (see below) |
 | F3 | light text on dark / dark on light |
+| F5, F6, ... | *Shadows*: become that character (as clicking its name) |
 
     --pictures DIR   room pictures from DIR (see below); may be given more than once
     --set N          start with the N-th picture set

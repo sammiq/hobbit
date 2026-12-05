@@ -39,4 +39,16 @@ struct picture {
     const uint8_t *mono;            /* mono_w / 8 bytes a row, a set bit black */
 };
 void platform_picture(int room, const struct picture *p);
+
+/* The Shadows of Mordor's Become menu: the characters being played, in the order
+ * they first appeared (so each keeps its place), and which one the player is.
+ * Choosing another types its command, as the Mac's menu did. Called when the
+ * game rebuilds the menu, after each change of character. */
+#define MAX_CHARACTERS 8
+struct characters {
+    int n, you;
+    char name[MAX_CHARACTERS][24];              /* "Frodo" */
+    char command[MAX_CHARACTERS][40];           /* "Become Sam"; "" for the player's */
+};
+void platform_characters(const struct characters *c);
 #endif

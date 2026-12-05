@@ -45,26 +45,54 @@ int read_line(const char *prompt, char *buf, int n)
 }
 
 /* text into the window (jt_31). In Shadows opcode 0x159 can send it to the
- * Become menu instead (each line an item, as "become Sam."); the port shows
- * the items on one line when the game switches back. */
-static char menu[512];
+ * Become menu instead, a line at a time: the first line is the menu's title
+ * ("You are Frodo."), the others its items ("Become Sam."). Choosing an item
+ * typed it as a command, without the full stop (jt_34). */
+static char items[MAX_CHARACTERS + 1][40];
+static int nitems;
 
 void output_text(addr s)
 {
     const char *t = (const char *)(M + s);
     if (!game->to_menu) { platform_text(t); return; }
-    size_t n = strlen(menu), k = strcspn(t, "\n");
-    if (k && n + k + 2 < sizeof menu) snprintf(menu + n, sizeof menu - n, "%s%.*s", n ? " " : "", (int)k, t);
+    int k = (int)strcspn(t, "\n");
+    if (k && nitems <= MAX_CHARACTERS) {
+        while (k && t[k - 1] == '.') k--;
+        snprintf(items[nitems++], sizeof items[0], "%.*s", k, t);
+    }
+}
+
+/* the menu as the front end shows it: a name for each line (its last word), in
+ * the order the names first appeared */
+static void show_characters(void)
+{
+    static char seen[MAX_CHARACTERS][24];
+    static int nseen;
+    struct characters c = { 0 };
+    char name[MAX_CHARACTERS + 1][24];
+    for (int i = 0; i < nitems; i++) {
+        const char *w = strrchr(items[i], ' ');
+        snprintf(name[i], sizeof name[0], "%s", w ? w + 1 : items[i]);
+        int j = 0;
+        while (j < nseen && strcmp(seen[j], name[i])) j++;
+        if (j == nseen && nseen < MAX_CHARACTERS) strcpy(seen[nseen++], name[i]);
+    }
+    for (int j = 0; j < nseen; j++)
+        for (int i = 0; i < nitems; i++) {
+            if (strcmp(seen[j], name[i]) || c.n == MAX_CHARACTERS) continue;
+            if (i == 0) c.you = c.n;
+            strcpy(c.name[c.n], name[i]);
+            strcpy(c.command[c.n], i ? items[i] : "");
+            c.n++;
+            break;
+        }
+    platform_characters(&c);
 }
 
 void menu_output(int on)  /* Shadows' opcode 0x159 (jt_32) */
 {
-    if (!on && game->to_menu && menu[0]) {
-        char line[600];
-        snprintf(line, sizeof line, "(Menu: %s)\n", menu);
-        platform_text(line);
-    }
-    menu[0] = 0;
+    if (!on && game->to_menu && nitems) show_characters();
+    nitems = 0;
     game->to_menu = on;
 }
 void wait_key(void) { platform_wait_key(); }            /* jt_30: wait for a key */

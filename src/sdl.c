@@ -24,6 +24,9 @@
  * Keys: Return enter, Backspace, Up/Down earlier commands, Page Up/Down and the
  * mouse wheel scroll back, Escape clears the line, F2 the next picture set, F3
  * light text on dark or dark on light (--dark starts with light on dark).
+ *
+ * The Shadows of Mordor's Become menu is a strip under the picture: the
+ * characters, the player's highlighted; F5, F6... or a click on one becomes it.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -69,6 +72,10 @@ static char set_note[300];                  /* shown briefly after F2 */
 static Uint64 set_note_until;
 
 static void show_picture(void);
+
+/* the Become menu (platform_characters) and where its names were drawn */
+static struct characters chars;
+static SDL_FRect char_box[MAX_CHARACTERS];
 
 /* text colours: dark on light, or (F3) light on dark */
 static SDL_Color paper = { 0xF4, 0xF0, 0xE6, 255 }, ink = { 0x20, 0x20, 0x20, 255 };
@@ -184,6 +191,27 @@ static void render_frame(void)
         SDL_RenderTexture(renderer, picture, NULL, &r);
         top += bh + MARGIN;
     }
+    if (chars.n > 1) {                     /* the Become menu: "[Frodo]  Sam (F6)" */
+        float cx = (w - COLUMNS * cell_w) / 2;
+        if (cx < MARGIN) cx = MARGIN;
+        for (int i = 0; i < chars.n; i++) {
+            char label[40];
+            snprintf(label, sizeof label, i == chars.you ? "%s" : "%s (F%d)", chars.name[i], 5 + i);
+            SDL_FRect r = { cx, top, (strlen(label) + 2) * cell_w, cell_h + 4 };
+            char_box[i] = r;
+            if (i == chars.you) {
+                SDL_SetRenderDrawColor(renderer, ink.r, ink.g, ink.b, 255);
+                SDL_RenderFillRect(renderer, &r);
+                swap_colours();
+                draw_string(r.x + cell_w, top + 2, label, NULL);
+                swap_colours();
+            } else {
+                draw_string(r.x + cell_w, top + 2, label, NULL);
+            }
+            cx += r.w + cell_w;
+        }
+        top += cell_h + 4 + MARGIN / 2;
+    }
     int rows = (int)((h - top - MARGIN) / cell_h);
     if (rows < 1) rows = 1;
     /* the visible lines: the complete ones, then the current line with the input */
@@ -244,6 +272,13 @@ static int next_event(Uint32 ms)
         scroll += e.wheel.y > 0 ? 3 : -3;
         if (scroll < 0) scroll = 0;
         if (scroll > nlines) scroll = nlines;
+        return EV_NONE;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:      /* a click on a character: as its F key */
+        SDL_ConvertEventToRenderCoordinates(renderer, &e);
+        for (int i = 0; i < chars.n; i++) {
+            SDL_FPoint pt = { e.button.x, e.button.y };
+            if (SDL_PointInRectFloat(&pt, &char_box[i])) { last_key = SDLK_F5 + i; return EV_KEY; }
+        }
         return EV_NONE;
     case SDL_EVENT_TEXT_INPUT:
         SDL_strlcpy(last_text, e.text.text, sizeof last_text);
@@ -402,6 +437,10 @@ static int edit_line(char *buf, int n, int timeout)
         } else if (ev == EV_KEY) {
             size_t l = strlen(input);
             if (last_key == SDLK_RETURN || last_key == SDLK_KP_ENTER) break;
+            if (last_key >= SDLK_F5 && last_key < SDLK_F5 + chars.n && chars.command[last_key - SDLK_F5][0]) {
+                SDL_strlcpy(input, chars.command[last_key - SDLK_F5], sizeof input);   /* the menu typed it */
+                break;
+            }
             if (last_key == SDLK_BACKSPACE && l) input[l - 1] = 0;
             if (last_key == SDLK_ESCAPE) input[0] = 0;
             if (last_key == SDLK_UP && h > 0) SDL_strlcpy(input, history[--h % 32], sizeof input);
@@ -433,6 +472,8 @@ int platform_readline(const char *prompt, char *buf, int n, int timeout)
     if (!edit_line(buf, n, timeout)) return -1;        /* the game prints the newline */
     return 0;
 }
+
+void platform_characters(const struct characters *c) { chars = *c; }
 
 void platform_wait_key(void)
 {

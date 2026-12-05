@@ -47,9 +47,28 @@ void platform_text(const char *s) { fputs(s, stdout); }
 
 void platform_message(const char *text) { printf("%s\n", text); }
 
+/* Shadows' Become menu: the prompt names the player's character ("Frodo> "),
+ * and the characters are listed when they change */
+static char you[24];
+
+void platform_characters(const struct characters *c)
+{
+    static char last[MAX_CHARACTERS * 24];
+    char all[MAX_CHARACTERS * 24] = "";
+    for (int i = 0; i < c->n; i++) {
+        if (i) strcat(all, i == c->n - 1 ? " and " : ", ");
+        strcat(all, c->name[i]);
+    }
+    snprintf(you, sizeof you, "%s", c->n ? c->name[c->you] : "");
+    if (c->n > 1 && strcmp(all, last))
+        printf("(Characters: %s. \"become\" and a name switches between them.)\n", all);
+    strcpy(last, all);
+}
+
 int platform_readline(const char *prompt, char *buf, int n, int timeout)
 {
     if (note[0]) { fputs(note, stdout); note[0] = 0; }
+    if (you[0] && !strcmp(prompt, "> ")) fputs(you, stdout);
     fputs(prompt, stdout);
     fflush(stdout);
 #ifndef _WIN32

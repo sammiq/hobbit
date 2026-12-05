@@ -80,6 +80,12 @@ Spectrum-style on a 22×17-cell grid (`cells_w`, `cells_h`). The engine changes:
   menu, listing every verb, a third-person verb, an object's record, dropping
   queued orders, choosing an action, and reading and clearing a long. set_xlat,
   the two modes, the ending opcodes and set_player are gone.
+- **The Become menu:** 0x259 sends the game's text to the menu while it is on.
+  The first line becomes the menu's title ("You are Frodo."), and each later line
+  an item ("Become Sam."). On the Mac, choosing an item typed its text, without
+  the full stop, as a command. `main.c` turns the lines into a `struct characters`
+  for the front end (`platform_characters`). Each character keeps the place where
+  it first appeared, so its F key stays the same.
 - **Variables:** nine, in another order (`shadows_vars`, `db.c`), with a new
   `V_RESTORED`. The restore variable asks for a restore when it is non-zero.
 - **Actor 0** is object 0, "You", which reads the commands and orders the
