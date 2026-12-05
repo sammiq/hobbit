@@ -526,7 +526,8 @@ static void show_picture(void)
         picture = SDL_CreateTextureFromSurface(renderer, img);
         pic_w = (float)img->w; pic_h = (float)img->h;
         SDL_DestroySurface(img);
-    } else if (set == MAC_MONO) {          /* a set bit black */
+    } else if (set == MAC_MONO || !mac.pixels) {   /* a set bit black (and The Crack
+                                                      of Doom's only picture) */
         static uint8_t rgb[sizeof mac_mono * 8 * 3];
         int n = mac.mono_w * mac.mono_h;
         for (int i = 0; i < n; i++)
@@ -550,7 +551,7 @@ void platform_picture(int room, const struct picture *p)
 {
     room_now = room;
     mac = *p;
-    memcpy(mac_pixels, p->pixels, (size_t)p->w * p->h);
+    if (p->pixels) memcpy(mac_pixels, p->pixels, (size_t)p->w * p->h);
     memcpy(mac_mono, p->mono, (size_t)p->mono_w / 8 * p->mono_h);
     box_w = p->w; box_h = p->h;
     show_picture();

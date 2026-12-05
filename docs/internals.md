@@ -97,6 +97,29 @@ Spectrum-style on a 22×17-cell grid (`cells_w`, `cells_h`). The engine changes:
 - Smaller changes: `move_to_room` keeps an object's other flags, `can_be_a`,
   `give_order` and `update_visibility` use `subject()`, and a `"` in a verb
   pattern that doesn't match the input is skipped.
+- Opcode 0x15D (dropping queued orders) has no `break` in the original and runs on
+  into 0x15C; the port does the same.
+
+*The Crack of Doom* is Shadows' program changed a little more and built with
+another compiler (`ENGINE_CRACK`, the `CRACK` tests; `SHADOWS` is true for it
+too). Because the compiler differs, its globals map (`crack_shift`) comes from
+lining up the global references in matching functions of the two decompilations,
+not from their instructions. The opcodes are Shadows'. What changed:
+
+- **Database:** block lengths and the actor, code and actor-table counts are
+  words (`rd_len`).
+- **Pictures:** the Mac's own 1-bit bitmaps, 352×304, compressed with PackBits
+  (`draw_mac`), still found through the 6-byte index. There is no colour version.
+- **Opcodes:** the four memory arithmetic opcodes also return their result in A
+  or B (and the borrow or carry), and the print-message opcode that doesn't set
+  `printing` first calls `update_visibility`.
+- **Text:** a failed action is always reported with "tries to". Capitals follow
+  `. ? !` and opening quotes, but not closing quotes, and in the main window a word
+  after "(" or an opening quote has no space before it (`after_open`,
+  `in_messages`).
+- Smaller changes: `noun_matches` uses `subject()`; the loop in `machinery` never
+  starts below its first object; `str_index` finds the last match; and the
+  random number step tests the top bit before shifting.
 
 ## Where it came from
 

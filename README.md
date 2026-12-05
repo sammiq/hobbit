@@ -2,8 +2,9 @@
 
 A portable C version of the *Inglish* adventure game engine, as used in
 Melbourne House's adventure games *The Hobbit* (version 1.1) and
-*The Fellowship of the Ring* (parts 1 and 2, version 1.0) and *The Shadows of Mordor*,
-as it ran on the Macintosh. It runs each game's own data unchanged: the bytecode,
+*The Fellowship of the Ring* (parts 1 and 2, version 1.0),
+*The Shadows of Mordor* and *The Crack of Doom*, as it ran on the Macintosh.
+It runs each game's own data unchanged: the bytecode,
 text and tables are interpreted exactly as the Mac program does.
 It has two front ends: a plain console, and an SDL3 window with
 the room pictures displayed at the top.
@@ -35,6 +36,9 @@ more primitive graphics than disk versions, probably due to space and load times
 released in 1987 and *The Crack of Doom* in 1989. Due to declining demand for
 ZX Spectrum games, the last game was not released on the Spectrum.
 
+There is another *Inglish* game, Sherlock, but that was only ever on the Spectrum and
+the Commodore 64, so this engine cannot support it.
+
 ## What you need
 
 - A C99 compiler and `make`.
@@ -44,14 +48,13 @@ ZX Spectrum games, the last game was not released on the Spectrum.
 - Python 3 for the tools. `extract_mac.py` needs nothing else; the picture tools
   need Pillow (`pip install pillow`).
 - Your Mac disk image: *The Hobbit* 1.1, *The Fellowship of the Ring* 1.0 (both
-  parts are on one disk), or *The Shadows of Mordor*. (*The Crack of Doom* is not
-  supported yet.) The 800K floppy as a raw HFS volume, or a DiskCopy 4.2 image.
+  parts are on one disk), *The Shadows of Mordor* or *The Crack of Doom*. The 800K floppy as a raw HFS volume, or a DiskCopy 4.2 image.
 
 ## Getting started
 
     python3 tools/extract_mac.py YOUR_MAC_DISK.dsk data   # makes data/hobbit, or
                                                          # data/fellowship1 and data/fellowship2,
-                                                         # or data/shadows
+                                                         # or data/shadows, data/crack
     make                                                 # builds src/hobbit and src/hobbit-sdl
     src/hobbit-sdl                                       # or src/hobbit for the console
     src/hobbit-sdl fellowship1                           # a particular game
@@ -61,7 +64,7 @@ ZX Spectrum games, the last game was not released on the Spectrum.
 `CODE_1.bin`, `CODE_2.bin`, `CODE_256.bin`, `CODE_257.bin` (code resources the
 engine takes its built-in messages and start-up values from). The programs look for
 `data/` in the current directory or one level up. The last argument picks the game:
-its name (`hobbit`, `fellowship1`, `fellowship2`, `shadows`) or the path of its folder. Without
+its name (`hobbit`, `fellowship1`, `fellowship2`, `shadows`, `crack`) or the path of its folder. Without
 one they play the first of those found. A `data/` folder made by an older
 `extract_mac.py` (`Hobbit.data` with no subfolder) still works.
 
@@ -78,7 +81,7 @@ Both versions:
 
 Type commands at the `>` prompt, as in the original ("take the rope", "say to
 thorin "go east"", `@` repeats the last command). `save` and `restore` ask for a
-file name (default `hobbit.sav`, `fellowship1.sav`, `fellowship2.sav`, `shadows.sav`).
+file name (default `hobbit.sav`, `fellowship1.sav`, `fellowship2.sav`, `shadows.sav`, `crack.sav`).
 
 *The Fellowship of the Ring* starts by asking which hobbits you play: type their
 names ("frodo sam"). At the end of part 1 the game offers to save the ending
@@ -88,13 +91,16 @@ hobbits and what they carry go on from part 1.
 *The Shadows of Mordor* asks which characters you play ("frodo", "sam" or "frodo
 and sam") and tells the story in the third person. "become sam" switches
 character. The Mac lists the characters in a Become menu, which the port shows as
-a line such as `(Menu: You are Frodo. Become Sam.)`.
+a line such as `(Menu: You are Frodo. Become Sam.)`. *The Crack of Doom* is played
+as Sam.
 
 **Console** (`src/hobbit`): text on stdin/stdout. Each room picture the Mac would
 show is saved as `pictures/roomNN.png` in its own colours and as `roomNN-mac.png` (the
 Mac's black-and-white version); `-p DIR` picks another folder, `-n` turns it off.
 *The Hobbit*'s pictures are Spectrum-style (240×128), as are *Shadows*' (176×136), and
 *Fellowship*'s are C64 multicolour screens (192×160), shown in the C64's colours.
+*The Crack of Doom*'s are the Mac's own black-and-white bitmaps (352×304), saved
+only as `roomNN-mac.png`; in the window, F2's colour set shows them too.
 
 **Window** (`src/hobbit-sdl`): the room picture at the top, the text below.
 

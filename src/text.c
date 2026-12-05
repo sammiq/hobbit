@@ -321,7 +321,7 @@ void print_word(int16_t ref)                   /* jt_0F: print a word: " word" *
 {
     uint16_t off = ref & 0x1FFF;
     if (!game->printing || !off) return;
-    print_char(' ');
+    if (!CRACK || game->in_messages || !game->after_open) print_char(' ');
     if (ref & 0x4000) game->cap = 1;
     addr w = dict_word(off);
     if (ref & 0x2000) add_suffix(off2ptr(off), w);
@@ -351,7 +351,19 @@ void output_char(int16_t c)  /* f_13740 */
 {
     if (!game->printing) return;
     uint8_t ch = c;
-    if (!(game->ctype[(int8_t)ch + 1] & 3) || !game->cap) {
+    if (CRACK) {
+        /* a capital after . ? ! or an opening quote (one after a space), kept
+           over anything but a closing quote; an opening "(" or quote also takes
+           away the next word's space (print_word) */
+        if ((game->ctype[(int8_t)ch + 1] & 3) && game->cap) {
+            game->cap = 0;
+            ch = to_upper(ch);
+        }
+        game->after_open = ch == '(' || (ch == '"' && game->last_out == ' ');
+        game->cap = ch == '.' || ch == '?' || ch == '!' || (ch == '"' && game->after_open) ||
+                    (ch != '"' && game->cap);
+        game->last_out = ch == '\n' ? ' ' : ch;
+    } else if (!(game->ctype[(int8_t)ch + 1] & 3) || !game->cap) {
         if (ch == '"' || ch == '.' || ch == '?' || ch == '!') game->cap = 1;
     } else {
         game->cap = 0;

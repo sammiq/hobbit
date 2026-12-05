@@ -50,7 +50,10 @@ int try_operand_a(void)                         /* f_12c0a: try operand A */
         if (!verb_a_animate()) { if (verb_a_inanimate()) i = var_byte(V_FIRST_THING); }
         else lim = var_byte(V_FIRST_THING);
     }
-    if (ctx_loop(CTX) != 0xFF) i = ctx_loop(CTX);
+    if (ctx_loop(CTX) != 0xFF) {
+        if (CRACK && ctx_loop(CTX) < i) set_ctx_loop(CTX, i);   /* never below the start */
+        i = ctx_loop(CTX);
+    }
     while (i < lim) {
         uint8_t c = i;
         int try = 0;
@@ -183,7 +186,8 @@ int phrase_matches(int16_t a)  /* f_13258 */
 /* one noun ("X", "X of/from/out Y", "X containing Y") */
 int noun_matches(int16_t a)  /* f_13326 */
 {
-    if (game->actor != PLAYER || reach_for_verb(game->actor, a & 0xFF) || (a & 0xFF) == 0) {
+    uint8_t who = CRACK ? subject() : game->actor;
+    if (who != PLAYER || reach_for_verb(who, a & 0xFF) || (a & 0xFF) == 0) {
         int r = word_class(word_at(game->phrase)) == 7 ? 1 : name_matches(obj_name(a & 0xFF), 0);
         uint16_t u;
         do {
@@ -313,7 +317,7 @@ void explain_failure(void)  /* f_139f6 */
         }
     }
     if (!verb_silent()) {
-        print_text(subject() == PLAYER ? game->msg[MSG_TRY_TO] : game->msg[MSG_TRIES_TO]);
+        print_text(subject() == PLAYER && !CRACK ? game->msg[MSG_TRY_TO] : game->msg[MSG_TRIES_TO]);
         if (op_byte(OPB) == 0xFF && !verb_no_b()) {
             print_verb(0x81, PLAYER, 0);
             if (op_word(OPB) != 0 && !verb_no_b()) {

@@ -432,8 +432,9 @@ cont:
             }
             break;
         case 0x25B: game->op = B; print_verb(0, game->actor, 0); break;
+        case 0x25D: drop_orders();             /* (no break in the original: on into 0x25C) */
+            /* fall through */
         case 0x25C: set_op_word(OPA, ptr2off(game->objs + AW + rw(game->obj_index))); break;
-        case 0x25D: drop_orders(); break;
         case 0x25E:                                   /* the verb of command node *A */
             game->verb = game->verbs + rw(game->verb_index + 2 * (sw(off2ptr(AW)) >> 7));
             SETFLAG(verb_flags0(game->verb) & 0x10);
@@ -510,9 +511,11 @@ cont:
             game->to_str = 0;
             break;
         case 0x183: print_number(A, B); break;
+        case 0x185:                           /* Crack first works out who sees it */
+            if (CRACK) update_visibility();
+            goto print_message;
         case 0x184: game->printing = can_reach(PLAYER, B);
-            /* fall through */
-        case 0x185:
+        print_message:
             set_op_byte(OPA, op_byte(ctx_reg(CTX, 1)));
             set_op_byte(OPB, op_byte(ctx_reg(CTX, 2)));
             print_text(off2ptr(AW));
@@ -576,12 +579,24 @@ cont:
         case 0x1B5: { uint8_t r = A & B; set_op_byte(OPA, r); SETFLAG(r); break; }
         case 0x1B6: set_op_byte(OPA, A >> (B & 0x3F)); break;
         case 0x1B7: set_op_byte(OPA, A << (B & 0x3F)); break;
-        case 0x1B8: wb(off2ptr(AW), rb(off2ptr(AW)) - 1); break;
-        case 0x1B9: wb(off2ptr(AW), rb(off2ptr(AW)) - B); break;
+        /* the memory arithmetic: Crack also returns the result (in B for
+           decrement and increment; in A, with the borrow or carry in B, else) */
+        case 0x1B8: wb(off2ptr(AW), rb(off2ptr(AW)) - 1); if (CRACK) set_op_byte(OPB, rb(off2ptr(AW))); break;
+        case 0x1B9: {
+            uint16_t r = rb(off2ptr(AW)) - B;
+            wb(off2ptr(AW), r);
+            if (CRACK) { set_op_byte(OPA, r); set_op_byte(OPB, r >> 8); }
+            break;
+        }
         case 0x1BA: set_op_word(OPA, AW - B); break;
         case 0x1BB: { uint16_t r = A - B; set_op_byte(OPA, r); set_op_byte(OPB, r >> 8); break; }
-        case 0x1BC: wb(off2ptr(AW), rb(off2ptr(AW)) + 1); break;
-        case 0x1BD: wb(off2ptr(AW), rb(off2ptr(AW)) + B); break;
+        case 0x1BC: wb(off2ptr(AW), rb(off2ptr(AW)) + 1); if (CRACK) set_op_byte(OPB, rb(off2ptr(AW))); break;
+        case 0x1BD: {
+            uint16_t r = rb(off2ptr(AW)) + B;
+            wb(off2ptr(AW), r);
+            if (CRACK) { set_op_byte(OPA, r); set_op_byte(OPB, r >> 8); }
+            break;
+        }
         case 0x1BE: set_op_word(OPA, AW + B); break;
         case 0x1BF: { uint16_t r = A + B; set_op_byte(OPA, r); set_op_byte(OPB, r >> 8); break; }
         default:                          /* 0-0x15A: perform an action */

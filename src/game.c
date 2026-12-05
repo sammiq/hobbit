@@ -43,6 +43,15 @@ static const struct shift shadows_shift[] = {
     { 0x15138, -10 }, { 0x151e0, -14 }, { 0x15244, -10 }, { 0x15254, -6 }, { 0x152d0, -4 },
     { 0x15514, -2 }, { 0x156d0, 0 }, { 0x15928, -602 }, { 0x1592a, -2 }, { 0x159dc, 0 },
     { 0x15bc6, 40 }, { 0x15c22, -92 }, { 0x15c4a, 0 }, { 0, 0 } };
+/* The Crack of Doom was built with another compiler, so tools/macglobals.py can't
+ * pair its instructions: these come from aligning the globals in matching
+ * functions of the two decompilations (Shadows' and Crack's), then going
+ * through Shadows' map above */
+static const struct shift crack_shift[] = {
+    { 0x15138, -96 }, { 0x151e0, -100 }, { 0x15244, -96 }, { 0x15250, -92 }, { 0x152d0, 80 },
+    { 0x15512, -24 }, { 0x15514, -22 }, { 0x1555c, 180 }, { 0x156bc, -194 }, { 0x156c0, -2 },
+    { 0x156d0, 0 }, { 0x15928, -602 }, { 0x1592a, -2 }, { 0x159dc, 2 }, { 0x15bc6, 42 },
+    { 0x15c22, -90 }, { 0x15c4a, 2 }, { 0, 0 } };
 
 static const struct profile games[] = {
     { "hobbit", "The Hobbit", 19684, 22252, 0xEC8, no_shift, PIC_SPECTRUM, 0x154aa,
@@ -53,6 +62,8 @@ static const struct profile games[] = {
       fellowship2_shift, PIC_C64, 0x154c2, ENGINE_HOBBIT, 0, 0 },
     { "shadows", "The Shadows of Mordor", 20122, 22664, 0xED2, shadows_shift, PIC_SPECTRUM,
       0x154a6, ENGINE_SHADOWS, 22, 17 },
+    { "crack", "The Crack of Doom", 19622, 20114, 0xF28, crack_shift, PIC_MAC, 0,
+      ENGINE_CRACK, 0, 0 },
 };
 const struct profile *profile = &games[0];
 
@@ -210,4 +221,8 @@ void game_init(void)
     if (!SHADOWS)                         /* (db_load sets them anyway) */
         for (int i = 0; i <= V_SUBJECT; i++) game->var[i] = rl(gaddr(0x151bc) + 4 * i);
     for (int i = 0; i < 257; i++) game->ctype[i] = rb(gaddr(0x1555c) + i);
+    if (CRACK) {                          /* (its own addresses: The Hobbit has no such globals) */
+        game->after_open = sw(0x151f0);
+        game->last_out = rb(0x151f2);
+    }
 }

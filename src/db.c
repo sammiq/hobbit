@@ -35,7 +35,7 @@ void mem_init(const char *resdir)
     profile = identify_game(resdir);
     if (!profile) fatal("These files aren't from a game this program knows "
                         "(The Hobbit 1.1, The Fellowship of the Ring parts 1 and 2,\n"
-                        "The Shadows of Mordor).");
+                        "The Shadows of Mordor, The Crack of Doom).");
     memset(M, 0, sizeof M);
     static const char consts[] = ".\n\0\n\0" PROGRAM_WORDS;
     memcpy(M + CONSTS, consts, sizeof consts);
@@ -93,7 +93,12 @@ void actors_to_bytes(uint8_t *p)
 
 void rng_step(void)  /* jt_02 */
 {
-    uint32_t x = game->rng << 1;
+    uint32_t x = game->rng;
+    if (CRACK) {                          /* tests the top bit before the shift */
+        game->rng = x & 0x80000000u ? x << 1 : (x << 1) ^ 0xAF;
+        return;
+    }
+    x <<= 1;
     if (!(x & 0x80000000u)) x ^= 0xAF;
     game->rng = x;
 }
@@ -222,7 +227,10 @@ addr str_append_terminated(addr s, int16_t c)        /* jt_06: replace the termi
 
 uint16_t str_index(addr s, int16_t c)  /* f_10330: index of a byte, or FF */
 {
-    if (s) {
+    if (s && CRACK) {                     /* Crack's searches from the end: the last one */
+        for (int16_t i = rw(s) - 3; i >= 0; i--)
+            if (rb(s + 2 + i) == (uint8_t)c) return i & 0xFF;
+    } else if (s) {
         addr q = s + 2;
         for (uint16_t i = 0; (int16_t)i < (int16_t)(rw(s) - 2); i++, q++)
             if (rb(q) == (uint8_t)c) return i & 0xFF;
@@ -241,10 +249,18 @@ static uint32_t rd32(void)
     return (uint32_t)b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3];
 }
 
+static uint32_t rd_len(void)              /* a length or count: a word in The Crack of Doom */
+{
+    if (!CRACK) return rd32();
+    uint8_t b[2];
+    if (fread(b, 1, 2, dataf) != 2) fatal("Can't read Data File");
+    return b[0] << 8 | b[1];
+}
+
 /* FUN_000107e0: read n bytes (n = -1: a length-prefixed block) */
 static uint16_t read_block(addr at, int32_t n)  /* f_107e0 */
 {
-    if (n == -1) n = rd32();
+    if (n == -1) n = rd_len();
     if (n && fread(M + at, 1, n, dataf) != (size_t)n) fatal("Can't read Data File");
     return n;
 }
@@ -284,10 +300,10 @@ void db_load(const char *path)  /* f_10824 */
     game->n_objs = rw(game->obj_index) >> 1;
     game->heap = DBNEXT();
     db_advance(3000, 0);
-    game->n_actors = rd32();
-    game->code_len = rd32();
+    game->n_actors = rd_len();
+    game->code_len = rd_len();
     uint8_t raw[12 * MAX_ACTORS];
-    uint32_t len = rd32();
+    uint32_t len = rd_len();
     if (len > sizeof raw || game->n_actors > MAX_ACTORS || fread(raw, 1, len, dataf) != len)
         fatal("Bad actor table");
     actors_from_bytes(raw);

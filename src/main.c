@@ -5,7 +5,7 @@
  * Usage: hobbit [front-end options] [-t seconds] [-s seed] [game]
  *   game    the folder tools/extract_mac.py made from your Mac disk image
  *           (game.data and CODE_1.bin, CODE_2.bin, CODE_256.bin, CODE_257.bin),
- *           or its name under data/: hobbit, fellowship1, fellowship2, shadows. By default
+ *           or its name under data/: hobbit, fellowship1, fellowship2, shadows, crack. By default
  *           the first of these in data/ (or ../data/ when run from src/).
  *   -t n    input time-out in seconds, after which time passes (default 20,
  *           as GVAL "Time_Out_Delay"; 0 = wait for ever)
@@ -69,8 +69,10 @@ void menu_output(int on)  /* Shadows' opcode 0x159 (jt_32) */
 }
 void wait_key(void) { platform_wait_key(); }            /* jt_30: wait for a key */
 void picture_text_char(int16_t c) { (void)c; }        /* jt_32: text for the picture window */
-void use_message_window(void) {}                       /* jt_3E: output to the message window */
-void use_main_window(void) {}                          /* jt_3F: output to the main window */
+/* the Mac's message window: the port has only the one, but The Crack of Doom's
+ * print_word spaces words differently there */
+void use_message_window(void) { game->in_messages = 1; }   /* jt_3E: output to the message window */
+void use_main_window(void) { game->in_messages = 0; }      /* jt_3F: output to the main window */
 void printer_switch(int16_t on) { (void)on; }          /* jt_47: printer on/off */
 void player_changed(int16_t obj) { (void)obj; }        /* jt_49 */
 
@@ -150,7 +152,7 @@ static int has_game(const char *dir, char *path, size_t n)
 static const char *find_game(const char *arg, char *path, size_t n)
 {
     static char dir[1024];
-    static const char *games[] = { "", "/hobbit", "/fellowship1", "/fellowship2", "/shadows" };
+    static const char *games[] = { "", "/hobbit", "/fellowship1", "/fellowship2", "/shadows", "/crack" };
     static const char *roots[] = { "data", "../data" };
     if (arg) {
         if (has_game(arg, path, n)) return arg;

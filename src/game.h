@@ -8,7 +8,8 @@
  *
  * The Fellowship of the Ring (parts 1 and 2) is the same program with its
  * globals in other places and C64-style pictures; The Shadows of Mordor is a
- * later version of it (ENGINE_SHADOWS, see game.c): struct profile.
+ * later version of it (ENGINE_SHADOWS, see game.c), and The Crack of Doom a later
+ * one still (ENGINE_CRACK): struct profile.
  */
 #ifndef GAME_H
 #define GAME_H
@@ -109,6 +110,11 @@ struct game {
     int16_t verb_suffix;      /* 15510: print_verb adds the verbs' suffix ("goes") */
     int16_t to_menu;          /* 152c8: output goes to the Become menu (opcode 0x159) */
 
+    /* Crack only (its addresses) */
+    int16_t after_open;       /* 151f0: the last character opened a bracket or quote */
+    uint8_t last_out;         /* 151f2: the last character (newline as space) */
+    int16_t in_messages;      /* 15330 != 15328: output to the message window */
+
     /* text output */
     addr str_dst;             /* 1513e: string being built */
     int16_t to_str;           /* 15142 */
@@ -164,8 +170,8 @@ void game_init(void);         /* initial values from CODE 256 (after mem_init) *
 
 /* ---- the games ---- */
 
-enum { PIC_SPECTRUM, PIC_C64 };
-enum { ENGINE_HOBBIT, ENGINE_SHADOWS };
+enum { PIC_SPECTRUM, PIC_C64, PIC_MAC };
+enum { ENGINE_HOBBIT, ENGINE_SHADOWS, ENGINE_CRACK };   /* each later one builds on the last */
 
 struct shift { addr from; int16_t by; };
 
@@ -176,9 +182,9 @@ struct profile {
     uint32_t globals;         /* bytes of A5 globals (CODE 0): CODE 256 goes at A5 minus this */
     const struct shift *shifts;   /* where The Hobbit's globals are in this game: from
                                      each address on, add `by` (ends with from = 0) */
-    int pictures;             /* PIC_SPECTRUM or PIC_C64 */
+    int pictures;             /* PIC_SPECTRUM, PIC_C64 or PIC_MAC (1-bit, The Crack of Doom) */
     addr dither;              /* the Mac's dither patterns for the pictures (this game's address) */
-    int engine;               /* ENGINE_HOBBIT or ENGINE_SHADOWS */
+    int engine;               /* ENGINE_HOBBIT, ENGINE_SHADOWS or ENGINE_CRACK */
     int cells_w, cells_h;     /* PIC_SPECTRUM: the picture's size in 8x8 cells */
 };
 extern const struct profile *profile;
@@ -186,5 +192,6 @@ const struct profile *identify_game(const char *dir);   /* NULL if not one of th
 addr gaddr(addr hobbit);      /* The Hobbit's address of a global -> this game's */
 
 #define PLAYER (rb(game->var[V_PLAYER]))   /* the player's object */
-#define SHADOWS (profile->engine == ENGINE_SHADOWS)
+#define SHADOWS (profile->engine >= ENGINE_SHADOWS)   /* Shadows or Crack */
+#define CRACK (profile->engine == ENGINE_CRACK)
 #endif

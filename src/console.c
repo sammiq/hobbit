@@ -102,8 +102,8 @@ void platform_title(const char *title) { (void)title; }
 
 void platform_picture(int room, const struct picture *p)
 {
-    (void)p;
     if (!picdir) return;
     picture_save(picdir, room);
-    snprintf(note, sizeof note, "[picture: %s/room%02d.png]\n", picdir, room);
+    snprintf(note, sizeof note, "[picture: %s/room%02d%s.png]\n", picdir, room,
+             p->pixels ? "" : "-mac");       /* (The Crack of Doom's has no colour version) */
 }

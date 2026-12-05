@@ -23,6 +23,11 @@
  * Both Macs draw a colour as a dither pattern that depends on the row's parity
  * (tables in the A5 globals from CODE 256).
  *
+ * The Crack of Doom (FUN_00018efe): the Mac's own 1-bit bitmap, 352x304 (44
+ * bytes a row), PackBits-compressed: a byte n < 0x80 is followed by n + 1
+ * bytes to copy, otherwise the next byte is repeated 0x101 - n times. There
+ * is no colour version (struct picture's pixels are NULL).
+ *
  * picture_save writes it twice: roomNN.png in the original colours and
  * roomNN-mac.png as the Mac showed it. */
 #include <stdio.h>
@@ -38,8 +43,8 @@ static uint32_t base, nindex;
 static int pending = -1;                  /* picture to draw at picture_close */
 static int last = -1;                     /* picture last drawn */
 
-static uint8_t pic[0x1900];               /* the picture's bytes */
-static uint8_t bitmap[0x3C00];            /* the Mac's: 480x256 or 384x320 */
+static uint8_t pic[0x4000];               /* the picture's bytes */
+static uint8_t bitmap[0x3C00];            /* the Mac's: 480x256, 384x320 or 352x304 */
 static uint8_t colour[160 * 240];         /* in its own colours */
 static struct picture shown;
 
@@ -59,7 +64,7 @@ static const uint8_t c64_rgb[16][3] = {      /* as VICE 3.10 shows them by defau
 #define PMASK(n)  rb(profile->dither + 0x60 + (n))
 #define PKEEP(n)  rb(profile->dither + 0x64 + (n))
 
-static int entry_size(void) { return profile->pictures == PIC_SPECTRUM ? 6 : 4; }
+static int entry_size(void) { return profile->pictures == PIC_C64 ? 4 : 6; }
 
 void pictures_init(const char *data)
 {
@@ -195,9 +200,42 @@ static int draw_c64(int i)                /* FUN_0001910e + FUN_0001925a */
     return 1;
 }
 
+/* ---- The Crack of Doom ---- */
+
+#define MAC_W 352
+#define MAC_H 304
+
+static int draw_mac(int i)                /* FUN_00018efe */
+{
+    int len = index_[i + 4] << 8 | index_[i + 5];
+    if (len > (int)sizeof pic || load(i, len) != len) return 0;
+    int n = MAC_W / 8 * MAC_H, o = 0;
+    for (int p = 0; p < len && o < n; ) {
+        int k = pic[p++];
+        if (k < 0x80) {
+            k++;
+            if (p + k > len || o + k > n) return 0;
+            memcpy(bitmap + o, pic + p, k);
+            p += k;
+        } else {
+            k = 0x101 - k;
+            if (p >= len || o + k > n) return 0;
+            memset(bitmap + o, pic[p++], k);
+        }
+        o += k;
+    }
+    memset(bitmap + o, 0, n - o);
+    shown = (struct picture){ MAC_W / 2, MAC_H / 2, NULL, NULL, MAC_W, MAC_H, bitmap };
+    return 1;
+}
+
 static int draw(int i)
 {
-    return profile->pictures == PIC_SPECTRUM ? draw_spectrum(i) : draw_c64(i);
+    switch (profile->pictures) {
+    case PIC_SPECTRUM: return draw_spectrum(i);
+    case PIC_C64: return draw_c64(i);
+    default: return draw_mac(i);
+    }
 }
 
 /* ---- a small PNG writer (stored deflate blocks, no zlib needed) ---- */
@@ -270,17 +308,19 @@ void picture_save(const char *dir, int n)
     static uint8_t raw[320 * 61];
     uint8_t plte[16 * 3];
     char path[1024];
-    if (!shown.pixels) return;
+    if (!shown.mono) return;
     uint8_t *q = raw;
-    for (int y = 0; y < shown.h; y++) {           /* colour: 4-bit palette */
-        const uint8_t *row = shown.pixels + y * shown.w;
-        *q++ = 0;
-        for (int x = 0; x < shown.w; x += 2) *q++ = row[x] << 4 | row[x + 1];
+    if (shown.pixels) {
+        for (int y = 0; y < shown.h; y++) {       /* colour: 4-bit palette */
+            const uint8_t *row = shown.pixels + y * shown.w;
+            *q++ = 0;
+            for (int x = 0; x < shown.w; x += 2) *q++ = row[x] << 4 | row[x + 1];
+        }
+        memcpy(plte, shown.rgb, sizeof plte);
+        snprintf(path, sizeof path, "%s/room%02d.png", dir, n);
+        write_png(path, shown.w, shown.h, 4, 3, plte, 16, raw, q - raw);
+        q = raw;
     }
-    memcpy(plte, shown.rgb, sizeof plte);
-    snprintf(path, sizeof path, "%s/room%02d.png", dir, n);
-    write_png(path, shown.w, shown.h, 4, 3, plte, 16, raw, q - raw);
-    q = raw;
     int bw = shown.mono_w / 8;
     for (int y = 0; y < shown.mono_h; y++) {      /* the Mac's bitmap: 1 = black */
         *q++ = 0;
