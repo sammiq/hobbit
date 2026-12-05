@@ -6,6 +6,10 @@
  * phrase the player typed (operand word = offset of the parsed phrase). For
  * each candidate the handler is the action table entry, or the object's own
  * handler for that action; its pre-check routine decides whether it applies.
+ *
+ * Shadows (SHADOWS): the subject() stands for the actor in a few places, so that
+ * object 0's actions are the player's; reports are in the third person; and
+ * fail_with keeps the operands of the context that failed for the explanation.
  */
 #include <stdio.h>
 #include "mem.h"
@@ -61,7 +65,7 @@ int try_operand_a(void)                         /* f_12c0a: try operand A */
             set_op_byte(OPA, c == 0 ? PLAYER : c);
             set_op_byte(OPB, bsave);
             if (try_operand_b()) {
-                set_op_byte(OPA, c == 0 ? PLAYER : c);
+                if (!SHADOWS) set_op_byte(OPA, c == 0 ? PLAYER : c);
                 if (ctx_loop(CTX) != 0xFF) {
                     set_ctx_loop(CTX, c + 1);
                     set_ctx_pc(CTX, ctx_insn(CTX));
@@ -100,7 +104,7 @@ int try_operand_b(void)                         /* f_12e6a: try operand B */
             if (first == 0xFF) first = i;
             set_op_byte(OPB, c == 0 ? PLAYER : c);
             if (run_pre_check()) {
-                set_op_byte(OPB, c == 0 ? PLAYER : c);
+                if (!SHADOWS) set_op_byte(OPB, c == 0 ? PLAYER : c);
                 return 1;
             }
         }
@@ -121,7 +125,7 @@ int can_be_a(int16_t verb, int16_t a2)  /* f_12ffa */
         for (int16_t n = rb(p); n > 0; n--, q += 2)
             if (rb(q) == game->op) { game->handler = action_handler(rb(q + 1)); break; }
     }
-    if (!reach_for_verb(game->actor, x)) return 0;
+    if (!reach_for_verb(SHADOWS ? subject() : game->actor, x)) return 0;
     if (verb) return 1;
     uint8_t h = handler_flags(game->handler);
     if (!is_animate(x)) {
@@ -238,9 +242,10 @@ void report_action(void)  /* f_138ec */
 {
     if (!game->printing) return;
     if (verb_silent()) return;
-    if (game->actor == PLAYER) print_char('\n');
-    print_name(1, game->actor, 2);
-    print_verb(op_byte(OPB) == 0xFF && !verb_no_b() ? 0x81 : 0, game->actor);
+    uint8_t who = SHADOWS ? subject() : game->actor;
+    if (who == PLAYER) print_char('\n');
+    print_name(1, who, 2);
+    print_verb(op_byte(OPB) == 0xFF && !verb_no_b() ? 0x81 : 0, who, SHADOWS);
     print_cstr(CSTR_STOP_NL);
 }
 
@@ -253,7 +258,14 @@ void report_failure(void)  /* f_1398c */
     if (ISVERB) { use_message_window(); explain_failure(); use_main_window(); }
 }
 
-static void restore_error_object(void) { if (game->err_obj != 0xFF) set_op_byte(OPA, game->err_obj); }  /* f_13cca */
+static void restore_error_object(void)  /* f_13cca */
+{
+    if (game->fail_saved) {                /* Shadows: the operands fail_with kept */
+        set_op_byte(OPA, game->fail_a);
+        set_op_byte(OPB, game->fail_b);
+    }
+    if (game->err_obj != 0xFF) set_op_byte(OPA, game->err_obj);
+}
 
 /* "you can't see the X" for an unmatched noun phrase */
 static void report_unseen(addr phrase, int16_t mode)  /* f_13ce8 */
@@ -263,7 +275,7 @@ static void report_unseen(addr phrase, int16_t mode)  /* f_13ce8 */
         game->phrase = phrase + 2;
         if (name_matches(room_text(room_of(game->actor)), 1)) {
             print_text(game->msg[MSG_UNFORTUNATELY_CANT]);
-            print_verb(mode, PLAYER);
+            print_verb(mode, PLAYER, 0);
             print_word(W_THE);
             print_text(phrase + 2);
             print_cstr(CSTR_STOP_NL);
@@ -273,7 +285,7 @@ static void report_unseen(addr phrase, int16_t mode)  /* f_13ce8 */
         print_text(phrase + 2);
     }
     print_word(W_TO);
-    print_verb(mode, PLAYER);
+    print_verb(mode, PLAYER, 0);
     print_cstr(CSTR_STOP_NL);
 }
 
@@ -286,7 +298,7 @@ void explain_failure(void)  /* f_139f6 */
         } else {
             if (game->n_matched > 1) {
                 print_text(game->msg[MSG_CANT]);
-                print_verb(1, PLAYER);
+                print_verb(1, PLAYER, 0);
                 print_text(game->msg[MSG_ANY_OF]);
                 print_name(1, op_byte(OPA), 0x42);
                 print_cstr(CSTR_STOP_NL);
@@ -303,13 +315,13 @@ void explain_failure(void)  /* f_139f6 */
     if (!verb_silent()) {
         print_text(subject() == PLAYER ? game->msg[MSG_TRY_TO] : game->msg[MSG_TRIES_TO]);
         if (op_byte(OPB) == 0xFF && !verb_no_b()) {
-            print_verb(0x81, PLAYER);
+            print_verb(0x81, PLAYER, 0);
             if (op_word(OPB) != 0 && !verb_no_b()) {
                 if (verb_b_inanimate()) print_word(W_THE);
                 print_text_mode(off2ptr(op_word(OPB)) + 2, 2);
             }
         } else
-            print_verb(0, PLAYER);
+            print_verb(0, PLAYER, 0);
         print_word(game->w_but);      /* "but" */
         restore_error_object();
         if (game->err == 2) print_text(game->err_msg);
@@ -320,13 +332,15 @@ void explain_failure(void)  /* f_139f6 */
         if (game->actor == PLAYER) print_text(game->err == 2 ? game->err_msg : game->msg[MSG_DONT_BE_SILLY]);
         else if (ctx_orderer(CTX) != 0xFF) { set_op_byte(OPA, ctx_orderer(CTX)); print_text(game->msg[MSG_FUNNY_LOOK]); }
     }
+    game->fail_saved = 0;
 }
 
 /* should the current actor's doings be shown? */
 void update_visibility(void)  /* jt_11 */
 {
-    if (var_byte(V_SHOW_ALL) == 0 && game->actor != PLAYER) {
-        game->printing = can_reach(game->actor, PLAYER) && can_see(PLAYER);
+    uint8_t who = SHADOWS ? subject() : game->actor;
+    if (var_byte(V_SHOW_ALL) == 0 && who != PLAYER) {
+        game->printing = can_reach(who, PLAYER) && can_see(PLAYER);
     } else
         game->printing = 1;
 }
@@ -366,7 +380,7 @@ void give_order(void)  /* jt_4D */
     set_ctx_pc(c, ptr2off(code));
     set_ctx_order_code(c, ptr2off(code));
     for (int16_t k = 0; k < n; k++) wb(code + k, rb(s + 2 + k));
-    set_ctx_orderer(c, game->actor);
+    set_ctx_orderer(c, SHADOWS ? subject() : game->actor);
     /* insert below the orders already waiting (contexts with an ordering actor) */
     addr p = off2ptr(game->actors[i].ctx), prev = 0;
     for (; p && ctx_orderer(p) != 0xFF; p = off2ptr(ctx_parent(p))) prev = p;
@@ -380,8 +394,8 @@ void fail_actor(void)                          /* jt_4E: make actor A's current 
     int16_t i = actor_index(op_byte(OPA));
     if (i == -1) return;
     addr c = off2ptr(game->actors[i].ctx);
-    set_ctx_flag(c, 4);
-    if (op_byte(OPB) == 0xFF) set_op_byte(OPB, game->actor);
+    set_ctx_flag(c, SHADOWS && ctx_insn_skips_objects(CTX) ? 5 : 4);
+    if (op_byte(OPB) == 0xFF) set_op_byte(OPB, SHADOWS ? subject() : game->actor);
     set_op_byte(ctx_reg(c, 3), op_byte(OPB));
 }
 
@@ -390,6 +404,11 @@ int fail_with(addr msg, int16_t obj)          /* jt_4F: fail with a message */
     game->err = 2;
     game->err_msg = msg;
     game->err_obj = obj;
+    if (SHADOWS) {                         /* Shadows' jt_51 */
+        game->fail_a = op_byte(ctx_reg(CTX, 1));
+        game->fail_b = op_byte(ctx_reg(CTX, 2));
+        game->fail_saved = 1;
+    }
     return 0;
 }
 

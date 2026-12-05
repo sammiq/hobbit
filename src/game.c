@@ -20,7 +20,14 @@ struct game *game = &the_game;
  * differently, so each part lists where The Hobbit's globals are in it. The
  * ranges come from comparing the A5 references at matching instructions of
  * the two programs; the start-up values, built-in messages and character table
- * are the same, and CODE 1's constants are at the same addresses. */
+ * are the same.
+ *
+ * The Shadows of Mordor is a later version of the program (ENGINE_SHADOWS): its
+ * globals are mapped the same way, but the code differs in places (marked
+ * "Shadows" where they are handled): renumbered opcodes and a few new ones, a
+ * reworked turn, nine database variables, third-person reports, and a smaller
+ * picture. Its CODE 256 holds only the first 0x4AE bytes of the globals (the
+ * rest start as zero). */
 
 static const struct shift no_shift[] = { { 0, 0 } };
 static const struct shift fellowship1_shift[] = {
@@ -32,12 +39,20 @@ static const struct shift fellowship2_shift[] = {
     { 0x15512, -16 }, { 0x159dc, -14 }, { 0x15bc6, 26 }, { 0x15c22, -106 }, { 0x15c4a, -14 },
     { 0x15f26, -10 }, { 0x15f2a, -12 }, { 0x15f2c, 0 }, { 0, 0 } };
 
+static const struct shift shadows_shift[] = {
+    { 0x15138, -10 }, { 0x151e0, -14 }, { 0x15244, -10 }, { 0x15254, -6 }, { 0x152d0, -4 },
+    { 0x15514, -2 }, { 0x156d0, 0 }, { 0x15928, -602 }, { 0x1592a, -2 }, { 0x159dc, 0 },
+    { 0x15bc6, 40 }, { 0x15c22, -92 }, { 0x15c4a, 0 }, { 0, 0 } };
+
 static const struct profile games[] = {
-    { "hobbit", "The Hobbit", 19684, 22252, 0xEC8, no_shift, PIC_SPECTRUM, 0x154aa },
+    { "hobbit", "The Hobbit", 19684, 22252, 0xEC8, no_shift, PIC_SPECTRUM, 0x154aa,
+      ENGINE_HOBBIT, 30, 16 },
     { "fellowship1", "The Fellowship of the Ring, Part 1", 19744, 23330, 0xECC,
-      fellowship1_shift, PIC_C64, 0x154c2 },
+      fellowship1_shift, PIC_C64, 0x154c2, ENGINE_HOBBIT, 0, 0 },
     { "fellowship2", "The Fellowship of the Ring, Part 2", 19744, 23352, 0xED2,
-      fellowship2_shift, PIC_C64, 0x154c2 },
+      fellowship2_shift, PIC_C64, 0x154c2, ENGINE_HOBBIT, 0, 0 },
+    { "shadows", "The Shadows of Mordor", 20122, 22664, 0xED2, shadows_shift, PIC_SPECTRUM,
+      0x154a6, ENGINE_SHADOWS, 22, 17 },
 };
 const struct profile *profile = &games[0];
 
@@ -192,6 +207,7 @@ void game_init(void)
         }
     }
     for (int i = 0; i < N_MSGS; i++) game->msg[i] = rl(gaddr(0x15180) + 4 * i);
-    for (int i = 0; i < N_VARS; i++) game->var[i] = rl(gaddr(0x151bc) + 4 * i);
+    if (!SHADOWS)                         /* (db_load sets them anyway) */
+        for (int i = 0; i <= V_SUBJECT; i++) game->var[i] = rl(gaddr(0x151bc) + 4 * i);
     for (int i = 0; i < 257; i++) game->ctype[i] = rb(gaddr(0x1555c) + i);
 }

@@ -71,6 +71,33 @@ parser, text code and CODE 1 constants. What differs, in `struct profile` (`game
 The start dialog's character buttons are left out: they only type the chosen names
 in answer to the game's own question, which the player types instead.
 
+*The Shadows of Mordor* is a later version of the same program (`ENGINE_SHADOWS`,
+the `SHADOWS` tests). Its globals are mapped the same way, and its pictures are
+Spectrum-style on a 22×17-cell grid (`cells_w`, `cells_h`). The engine changes:
+
+- **Opcodes:** primitives are renumbered. `shadows_primitive` (`interp.c`) turns
+  them into the Hobbit's numbers, and the new ones become 0x259–0x260: the Become
+  menu, listing every verb, a third-person verb, an object's record, dropping
+  queued orders, choosing an action, and reading and clearing a long. set_xlat,
+  the two modes, the ending opcodes and set_player are gone.
+- **Variables:** nine, in another order (`shadows_vars`, `db.c`), with a new
+  `V_RESTORED`. The restore variable asks for a restore when it is non-zero.
+- **Actor 0** is object 0, "You", which reads the commands and orders the
+  characters. `subject()` is the player when the actor is 0. A turn (`run_turn_shadows`)
+  first runs actor 0 if the player has no order waiting, then the player's actor,
+  then the others while the player lives, then actor 1. Contexts of kind 0 are
+  queued orders, and freeing a context frees its parents.
+- **Text** is in the third person: `print_verb`'s third argument adds the verb's
+  suffix ("goes"), `print_name` never says "you", the conditional text code tests
+  object 0, and code 0x0B is a one-byte no-op.
+- **Failures:** `fail_with` keeps the operands of the context that failed, and
+  the explanation uses them.
+- **Input:** while the player is a character, the first key is waited for with a
+  time-out, and a time-out or an empty line gives no command.
+- Smaller changes: `move_to_room` keeps an object's other flags, `can_be_a`,
+  `give_order` and `update_visibility` use `subject()`, and a `"` in a verb
+  pattern that doesn't match the input is skipped.
+
 ## Where it came from
 
 The C was translated from a Ghidra decompilation of the Mac program's 68000 code,

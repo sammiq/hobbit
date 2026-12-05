@@ -6,6 +6,12 @@
  *   +6 flag  +7 kind (1 fail, 2 react, 3 turn, 4 pre-check, 5/6 post/main)
  *   +8 operand A  +C operand B  (4 bytes: byte value, pad, word)
  *   +10/+14/+18 registers r1-r3  +1C saved string  +1E ordering actor  +1F loop index
+ * A context of kind 0 is an order waiting to be carried out (give_order).
+ *
+ * The Shadows of Mordor's version (SHADOWS) differs in a few places, marked. Its
+ * actor 0 is object 0 ("You"), which asks for the player's commands, and
+ * actor 1 runs last in every turn; the subject of an action by object 0 is the
+ * player (subject()).
  */
 #include <stdio.h>
 #include "mem.h"
@@ -19,13 +25,17 @@ addr verb_rec(void)
     return v;
 }
 
-void print_verb(int16_t a1, int16_t a2)     /* f_10de2: print the current verb's text */
+/* print the current verb's text with subject a2; suffix (Shadows): add the
+ * verbs' suffix, for a third-person report ("Frodo goes north") */
+void print_verb(int16_t a1, int16_t a2, int16_t suffix)     /* f_10de2 */
 {
+    game->verb_suffix = suffix;
     set_var_byte(V_SUBJECT, a2);
     game->stop_at = a1;
     print_text_mode(verb_rec() + 2, 1);
     game->stop_at = 0;
     set_var_byte(V_SUBJECT, 0xFF);
+    game->verb_suffix = 0;
 }
 
 uint16_t direction_word(int16_t n)                 /* jt_0A: direction word for exit n */
@@ -123,13 +133,77 @@ void ctx_push_registers(addr code, int16_t kind)     /* f_11202: ... with the cu
 
 void ctx_free(addr c)                      /* f_11358: free a context */
 {
-    if (ctx_orderer(c) != 0xFF) heap_free(off2ptr(ctx_order_code(c)));
-    heap_free(c);
+    while (c) {                            /* Shadows frees its parents too */
+        addr parent = SHADOWS ? off2ptr(ctx_parent(c)) : 0;
+        if (ctx_orderer(c) != 0xFF) heap_free(off2ptr(ctx_order_code(c)));
+        heap_free(c);
+        c = parent;
+    }
+}
+
+/* ---- Shadows' turn ---- */
+
+static void run_one_actor(int16_t i)  /* Shadows' FUN_0001131c */
+{
+    struct actor *a = &game->actors[i];
+    game->actor_idx = i;
+    game->cur_actor = a;
+    game->actor = a->obj;
+    if (!is_dead(game->actor)) {
+        update_visibility();
+        if (a->turn != -1) ctx_push_registers(game->code + a->turn, 3);
+        run_actor();
+    } else {                               /* dead: drop its contexts */
+        ctx_free(off2ptr(a->ctx));
+        a->ctx = 0;
+    }
+}
+
+/* has the actor of object obj an order waiting? */
+static int order_waiting(uint8_t obj)  /* Shadows' FUN_00011230 */
+{
+    for (addr c = off2ptr(game->actors[actor_index(obj)].ctx); c; c = off2ptr(ctx_parent(c)))
+        if (ctx_kind(c) == 0) return 1;
+    return 0;
+}
+
+/* drop the player's waiting orders ("stop": opcode 0x15D) */
+static void drop_orders(void)  /* Shadows' opcode 0x15D */
+{
+    struct actor *a = &game->actors[actor_index(PLAYER)];
+    for (addr c = off2ptr(a->ctx); c; ) {
+        uint16_t parent = ctx_parent(c);
+        if (ctx_kind(c) == 0) {            /* free it and everything above it */
+            set_ctx_parent(c, 0);
+            ctx_free(off2ptr(a->ctx));
+            a->ctx = parent;
+        }
+        c = off2ptr(parent);
+    }
+}
+
+/* Actor 0 (object 0) reads a command unless the player has an order waiting;
+ * then the player's actor, the others, and actor 1. Between actors the Mac
+ * gives actor 0 another go if a key has been pressed (jt_3C); the port reads
+ * whole lines, so that never happens. */
+static void run_turn_shadows(void)  /* Shadows' FUN_00011282 */
+{
+    game->skip_rest = 0;
+    if (!order_waiting(PLAYER)) {
+        run_one_actor(0);
+        if (game->skip_rest) return;
+    }
+    int16_t p = actor_index(PLAYER);
+    if (p >= 0) run_one_actor(p);
+    for (int16_t i = 2; i < game->n_actors && !is_dead(PLAYER); i++)
+        if (i != p) run_one_actor(i);
+    run_one_actor(1);
 }
 
 /* one turn: run every living actor */
 void run_turn(void)  /* f_11262 */
 {
+    if (SHADOWS) { run_turn_shadows(); return; }
     for (game->actor_idx = 0; game->actor_idx < game->n_actors && !is_dead(PLAYER);
          game->actor_idx++) {
         struct actor *a = &game->actors[game->actor_idx];
@@ -170,6 +244,7 @@ void run_actor(void)  /* f_11392 */
         }
         if (game->err == 0) {
             game->stop = handler_post() == 0;
+            if (SHADOWS && game->actor == 0) game->stop = 0;
             if (game->op < game->n_verbs && !(ctx_insn_skips_objects(game->ctx)))
                 report_action();
             start_post_routine(5);
@@ -237,13 +312,24 @@ static int16_t decode_operand(int16_t mode, addr dst, int16_t off)  /* f_12a92 *
     case 2: copy_operand(dst, ctx_reg(game->ctx, 1)); break;
     case 3: copy_operand(dst, ctx_reg(game->ctx, 2)); break;
     case 4: copy_operand(dst, ctx_reg(game->ctx, 3)); break;
-    case 5: set_op_byte(dst, game->actor); break;
+    case 5: set_op_byte(dst, SHADOWS ? subject() : game->actor); break;
     case 6: set_op_byte(dst, PLAYER); break;
     }
     return off;
 }
 
 uint16_t opcode_at(addr p) { return rb(p) * 2 + (rb(p + 1) >> 7); }  /* jt_0E */
+
+/* Shadows' primitives are 0x159-0x1BF: most are The Hobbit's, renumbered; its
+ * own are given 0x259-0x260 here. Actions are below 0x159. */
+static uint16_t shadows_primitive(uint16_t op)
+{
+    if (op < 0x159) return op;                  /* an action */
+    if (op <= 0x160) return op + 0x100;         /* new */
+    if (op <= 0x164) return op - 6;             /* pictures and windows: 0x15B-0x15E */
+    if (op <= 0x189) return op - 1;             /* 0x164-0x188 */
+    return op;                                  /* 0x18A-0x1BF: the same */
+}
 
 /* ---- the interpreter (FUN_0001156a) ----
  * Runs the current actor's top context until it yields (returns 0) or an
@@ -306,6 +392,7 @@ cont:
             game->cur_actor->ctx = ctx_parent(old);
             game->ctx = off2ptr(ctx_parent(old));
             uint8_t kind = ctx_kind(old);
+            if (SHADOWS) set_ctx_parent(old, 0);   /* (its ctx_free frees parents too) */
             ctx_free(old);
             if (kind == 2 && game->reacting) { game->stop = 0; return 0; }
             if (!CTX) goto top;
@@ -316,7 +403,7 @@ cont:
                 wl(OPA, r1);
                 wl(OPB, r2);
                 if (kind == 4) return 0;
-                if (kind == 5) game->stop = 1;
+                if (kind == 5) game->stop = SHADOWS ? game->actor != 0 : 1;
                 goto cont;
             }
             if (kind == 1 && d6 == 0) {
@@ -332,10 +419,28 @@ cont:
         int16_t n = decode_operand(rb(pc + 1) >> 3, OPA, 2);
         n = decode_operand(rb(pc + 1), OPB, n);
         game->pc = pc + n;
-        uint16_t op = game->op;
+        uint16_t op = SHADOWS ? shadows_primitive(game->op) : game->op;
         if (trace) fprintf(stderr, "[a%02x %04x op %03x A=%02x/%04x B=%02x/%04x]\n", game->actor,
                            ptr2off(pc), op, A, AW, B, BW);
         switch (op) {
+        /* Shadows' own (its 0x159-0x160) */
+        case 0x259: menu_output(B == 0); break;      /* output to the Become menu or not */
+        case 0x25A:                                   /* report every verb, done and failed */
+            for (game->op = 0; game->op < game->n_verbs; game->op++) {
+                game->err = 0; report_action();
+                game->err = 3; report_failure();
+            }
+            break;
+        case 0x25B: game->op = B; print_verb(0, game->actor, 0); break;
+        case 0x25C: set_op_word(OPA, ptr2off(game->objs + AW + rw(game->obj_index))); break;
+        case 0x25D: drop_orders(); break;
+        case 0x25E:                                   /* the verb of command node *A */
+            game->verb = game->verbs + rw(game->verb_index + 2 * (sw(off2ptr(AW)) >> 7));
+            SETFLAG(verb_flags0(game->verb) & 0x10);
+            break;
+        case 0x25F: wl(off2ptr(AW) + 0xC, 0); break;   /* the node's next */
+        case 0x260: set_op_word(OPA, ptr2off(rl(off2ptr(AW) + 0xC))); break;
+
         case 0x15B: picture_close(); break;
         case 0x15C: picture_show(A, B); break;
         case 0x15D: use_main_window(); break;

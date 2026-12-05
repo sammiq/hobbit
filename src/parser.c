@@ -47,6 +47,12 @@ int read_command(void)  /* jt_77 */
     game->in_pos = 2;
     game->input = heap_realloc(0, 0x7C);
     addr in = game->input;
+    /* Shadows waits for the first key with a time-out only while the player is a
+       character (not object 0); a time-out then gives no command */
+    if (SHADOWS && got < 0 && PLAYER != 0) {
+        heap_free(in);
+        return 0;
+    }
     if (got < 0) {                        /* timed out: time passes */
         wb(in + 2, '.');
         wb(in + 3, 0);
@@ -57,6 +63,10 @@ int read_command(void)  /* jt_77 */
         uint8_t c = to_lower(*s ? *s : '\n');
         game->last_ch = c;
         if (c == '\n') {
+            if (SHADOWS && game->in_pos == 2) {   /* nothing typed: no command */
+                heap_free(in);
+                return 0;
+            }
             add_full_stop();
             if (game->quote) { put_in('"'); add_full_stop(); }
             wb(in + game->in_pos, 0);
@@ -338,7 +348,8 @@ static int match_verb(void)  /* f_1b5f8 */
                     game->phrase = 0;
                     if (!store_phrase(rb(p + 1) + 0x80)) { text_stack_free(); return 0; }
                     return 1;
-                }
+                } else if (rb(p) == '"' && SHADOWS)
+                    p++;                  /* (its argument) */
             } else if (token_matches(game->tok_p, p))
                 game->tok_p += 3;
         }

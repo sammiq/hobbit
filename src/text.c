@@ -163,7 +163,10 @@ addr text_skip(addr p, int16_t mode)  /* f_19f70 */
         return p + (int16_t)rw(p + 1) + 1;
     default:
         return p + 1;
-    case 10: case 0xB: case 0x11: case 0x12: case 0x13: case 0x14: case 0x15:
+    case 0xB:                              /* (a number; not in Shadows) */
+        if (SHADOWS) return p + 1;
+        /* fall through */
+    case 10: case 0x11: case 0x12: case 0x13: case 0x14: case 0x15:
         return p + 2;
     case 0xF:
         return dict_decode_entry(p);
@@ -203,6 +206,7 @@ void print_text(addr p)  /* jt_5B */
 uint8_t subject(void)                       /* jt_5C: the subject: actor, or an override */
 {
     uint8_t c = game->actor;
+    if (SHADOWS && c == 0) c = PLAYER;     /* object 0 acts for the player */
     if (rb(game->var[V_SUBJECT]) != 0xFF) c = rb(game->var[V_SUBJECT]);
     return c;
 }
@@ -246,13 +250,15 @@ static void print_word_ref(int16_t ref)  /* f_1a53c */
         if ((game->text_mode & 0x80) && cls == 8) return;      /* no articles */
         if ((game->text_mode & 0x40) && cls == 4) ref |= 0x2000;   /* plural */
     }
+    if (game->verb_suffix && cls == 3) ref |= 0x2000;   /* Shadows: "goes" */
     print_word(ref);
 }
 
-static void print_conditional(int16_t obj)          /* f_1a5a6: "if obj is the player: this, else that" */
+/* "if obj is the player: this, else that" (Shadows: if obj is object 0) */
+static void print_conditional(int16_t obj)          /* f_1a5a6 */
 {
     game->text_p += 1;
-    if ((uint8_t)obj == PLAYER) { print_item(); text_skip_alternative(); }
+    if ((uint8_t)obj == (SHADOWS ? 0 : PLAYER)) { print_item(); text_skip_alternative(); }
     else { text_skip_alternative(); print_item(); }
 }
 
@@ -278,7 +284,7 @@ static void print_item(void)  /* f_1a1b2 */
             game->text_p = p + n * 3 + 2;
             break;
         }
-        case 0xB: print_number(rb(p + 1), 1); break;
+        case 0xB: if (!SHADOWS) print_number(rb(p + 1), 1); break;
         case 0xC: game->cap = 0; break;
         case 0xD: print_char('\n'); break;
         case 0xE: print_name_keep(1, subject(), 0x42); break;

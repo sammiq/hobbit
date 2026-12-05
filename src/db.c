@@ -22,6 +22,11 @@ static void load_file(const char *dir, const char *name, addr at, long max)
     if (n <= 0) { fprintf(stderr, "cannot read %s\n", path); exit(1); }
 }
 
+/* the words the program looks up in the dictionary (all four games have these
+ * in CODE 1, in this order) */
+#define PROGRAM_WORDS "and\0but\0containing\0down\0east\0from\0north\0northeast\0" \
+    "northwest\0of\0out\0someone\0south\0southeast\0southwest\0the\0to\0up\0west\0you\0your"
+
 /* CODE 257 lists the globals that hold pointers: group 1 relative to A5, group 2
  * relative to the start of CODE 1's code (+4 past the segment header). Each
  * group is a count (minus one) followed by A5-relative longs. */
@@ -29,8 +34,11 @@ void mem_init(const char *resdir)
 {
     profile = identify_game(resdir);
     if (!profile) fatal("These files aren't from a game this program knows "
-                        "(The Hobbit 1.1, The Fellowship of the Ring parts 1 and 2).");
+                        "(The Hobbit 1.1, The Fellowship of the Ring parts 1 and 2,\n"
+                        "The Shadows of Mordor).");
     memset(M, 0, sizeof M);
+    static const char consts[] = ".\n\0\n\0" PROGRAM_WORDS;
+    memcpy(M + CONSTS, consts, sizeof consts);
     load_file(resdir, "CODE_1.bin", 0x10000, 0x7000);
     load_file(resdir, "CODE_2.bin", 0x17000, 0x6000);
     load_file(resdir, "CODE_256.bin", A5 - profile->globals, profile->globals);
@@ -283,7 +291,12 @@ void db_load(const char *path)  /* f_10824 */
     if (len > sizeof raw || game->n_actors > MAX_ACTORS || fread(raw, 1, len, dataf) != len)
         fatal("Bad actor table");
     actors_from_bytes(raw);
-    for (int i = 0; i < N_VARS; i++) game->var[i] = off2ptr(rd32());
+    /* The Hobbit and Fellowship: V_END_SIGNATURE..V_SUBJECT; Shadows has no
+       ending signatures and one variable of its own */
+    static const int8_t shadows_vars[] = { V_FIRST_THING, V_SIGNATURE, V_PLAYER, V_RESTORE,
+        V_SAVE, V_LIGHTS, V_RESTORED, V_SHOW_ALL, V_SUBJECT };
+    for (int i = 0; i < (SHADOWS ? 9 : V_SUBJECT + 1); i++)
+        game->var[SHADOWS ? shadows_vars[i] : i] = off2ptr(rd32());
     db_advance(0, 1);
     game->action_table = DBNEXT();
     int16_t n = read_block(game->action_table, -1);
@@ -306,17 +319,15 @@ static uint16_t word_offset(addr word)  /* f_10bc8 */
 
 void lookup_program_words(void)  /* f_10c38 */
 {
-    /* the word strings are in CODE 1 at 0x10d64..0x10ddc */
-    static const addr w[] = { 0x10d64, 0x10d68, 0x10d6c, 0x10d77, 0x10d7c, 0x10d81, 0x10d86,
-        0x10d8c, 0x10d96, 0x10da0, 0x10da3, 0x10da7, 0x10daf, 0x10db5, 0x10dbf, 0x10dc9,
-        0x10dcd, 0x10dd0, 0x10dd3, 0x10dd8, 0x10ddc };
+    /* the word strings (in CODE 1 at 0x10d64..0x10ddc; mem_init copies them) */
     int16_t *dst[] = { &game->w_and, &game->w_but, &game->w_containing, &game->w_down,
         &game->w_east, &game->w_from, &game->w_north, &game->w_northeast, &game->w_northwest,
         &game->w_of, &game->w_out, &game->w_someone, &game->w_south, &game->w_southeast,
         &game->w_southwest, &game->w_the, &game->w_to, &game->w_up, &game->w_west,
         &game->w_you, &game->w_your };
-    for (unsigned i = 0; i < sizeof w / sizeof *w; i++)
-        *dst[i] = word_offset(w[i]);
+    addr w = CSTR_WORDS;
+    for (unsigned i = 0; i < sizeof dst / sizeof *dst; i++, w += strlen((char *)M + w) + 1)
+        *dst[i] = word_offset(w);
 }
 
 /* ---- save / restore (ui_save_game / ui_restore_game): the state is the database's mutable parts ---- */
@@ -366,6 +377,7 @@ int game_restore(const char *name)
         ok = save_parts(f, 0);
     }
     fclose(f);
+    if (ok && SHADOWS) set_var_byte(V_RESTORED, 0);   /* Shadows' jt_54 */
     return ok;
 }
 

@@ -85,7 +85,8 @@ void move_to_room(int16_t o, int16_t room)       /* jt_63: put o into a room */
 {
     uint8_t ob = o, r = room;
     obj_unlink(ob);
-    set_obj_flags(ob, (obj_flags(ob) & (OF_ALIAS | OF_SEE_THROUGH)) + OF_IN_ROOM);
+    if (SHADOWS) set_obj_flags(ob, obj_flags(ob) | OF_IN_ROOM);   /* keeps the rest */
+    else set_obj_flags(ob, (obj_flags(ob) & (OF_ALIAS | OF_SEE_THROUGH)) + OF_IN_ROOM);
     game->list_cur = room_first(r);
     find_insert_point(ob);
     if (game->list_prev == 0xFF) set_room_first(r, ob);
@@ -199,13 +200,14 @@ addr obj_name(int16_t o)                     /* jt_74: the object's name text */
     return p + rb(p) * 2 + 1;
 }
 
-/* print an object's name (mode 1: with "the"; flags 0x40: "your" for the player) */
+/* print an object's name (mode 1: with "the"; flags 0x40: "your" for the player;
+ * Shadows names the player like anyone else) */
 void print_name(int16_t a1, int16_t o, int16_t flags)  /* jt_75 */
 {
     uint8_t x = o;
     if (x == 0xFF) x = 0;
     addr p = obj_name(x);
-    if (x == PLAYER) {
+    if (x == PLAYER && !SHADOWS) {
         print_word((flags & 0x40) ? game->w_your : game->w_you);
         return;
     }

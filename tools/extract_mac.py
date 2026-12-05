@@ -18,8 +18,8 @@ import os, struct, sys
 
 NEED = [(b'CODE', 1), (b'CODE', 2), (b'CODE', 256), (b'CODE', 257)]
 # each application's signature resource (its creator code)
-GAMES = {b'HOBB': 'hobbit', b'FOR1': 'fellowship1', b'FOR2': 'fellowship2'}
-OTHERS = {b'LOR2': 'The Shadows of Mordor'}
+GAMES = {b'HOBB': 'hobbit', b'FOR1': 'fellowship1', b'FOR2': 'fellowship2', b'LOR2': 'shadows'}
+OTHERS = {b'LOR3': 'Crack of Doom'}
 
 
 def volume(raw):

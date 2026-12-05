@@ -32,7 +32,8 @@ int ending_read(const char *name, addr list);
 
 /* interp.c */
 addr verb_rec(void);
-void print_verb(int16_t a1, int16_t a2);
+void print_verb(int16_t a1, int16_t a2, int16_t suffix);
+void menu_output(int on);
 uint16_t direction_word(int16_t n);
 int verb_silent(void), verb_needs_light(void), verb_needs_reach(void), verb_a_inanimate(void), verb_a_animate(void),  /* f_10e68 */
     verb_b_inanimate(void), verb_b_animate(void), verb_no_a(void), verb_no_b(void);

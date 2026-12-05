@@ -5,7 +5,7 @@
  * Usage: hobbit [front-end options] [-t seconds] [-s seed] [game]
  *   game    the folder tools/extract_mac.py made from your Mac disk image
  *           (game.data and CODE_1.bin, CODE_2.bin, CODE_256.bin, CODE_257.bin),
- *           or its name under data/: hobbit, fellowship1, fellowship2. By default
+ *           or its name under data/: hobbit, fellowship1, fellowship2, shadows. By default
  *           the first of these in data/ (or ../data/ when run from src/).
  *   -t n    input time-out in seconds, after which time passes (default 20,
  *           as GVAL "Time_Out_Delay"; 0 = wait for ever)
@@ -44,7 +44,29 @@ int read_line(const char *prompt, char *buf, int n)
     return platform_readline(prompt, buf, n, timeout);
 }
 
-void output_text(addr s) { platform_text((const char *)(M + s)); }   /* jt_31: text into the window */
+/* text into the window (jt_31). In Shadows opcode 0x159 can send it to the
+ * Become menu instead (each line an item, as "become Sam."); the port shows
+ * the items on one line when the game switches back. */
+static char menu[512];
+
+void output_text(addr s)
+{
+    const char *t = (const char *)(M + s);
+    if (!game->to_menu) { platform_text(t); return; }
+    size_t n = strlen(menu), k = strcspn(t, "\n");
+    if (k && n + k + 2 < sizeof menu) snprintf(menu + n, sizeof menu - n, "%s%.*s", n ? " " : "", (int)k, t);
+}
+
+void menu_output(int on)  /* Shadows' opcode 0x159 (jt_32) */
+{
+    if (!on && game->to_menu && menu[0]) {
+        char line[600];
+        snprintf(line, sizeof line, "(Menu: %s)\n", menu);
+        platform_text(line);
+    }
+    menu[0] = 0;
+    game->to_menu = on;
+}
 void wait_key(void) { platform_wait_key(); }            /* jt_30: wait for a key */
 void picture_text_char(int16_t c) { (void)c; }        /* jt_32: text for the picture window */
 void use_message_window(void) {}                       /* jt_3E: output to the message window */
@@ -128,7 +150,7 @@ static int has_game(const char *dir, char *path, size_t n)
 static const char *find_game(const char *arg, char *path, size_t n)
 {
     static char dir[1024];
-    static const char *games[] = { "", "/hobbit", "/fellowship1", "/fellowship2" };
+    static const char *games[] = { "", "/hobbit", "/fellowship1", "/fellowship2", "/shadows" };
     static const char *roots[] = { "data", "../data" };
     if (arg) {
         if (has_game(arg, path, n)) return arg;
@@ -185,13 +207,16 @@ int main(int argc, char **argv)
             db_load(path);
             lookup_program_words();
             if (game->db_errors) fatal("Aborting with database errors.");
-            game->actors[0].obj = PLAYER;
+            if (!SHADOWS) game->actors[0].obj = PLAYER;   /* (Shadows' is object 0) */
             heap_init();
         }
         while (!is_dead(PLAYER) && game->quit == 0) {
             run_turn();
             if (var_byte(V_SAVE)) ui_save_game(var_byte(V_SAVE));
-            if (var_byte(V_RESTORE) == 2) set_var_byte(V_RESTORE, ui_restore_game() ? 1 : 0);
+            if (SHADOWS) {
+                if (var_byte(V_RESTORE)) { ui_restore_game(); set_var_byte(V_RESTORE, 0); }
+            } else if (var_byte(V_RESTORE) == 2)
+                set_var_byte(V_RESTORE, ui_restore_game() ? 1 : 0);
             set_var_byte(V_SAVE, 0);
         }
     } while (is_dead(PLAYER) || game->quit == 2 || game->quit == 3);

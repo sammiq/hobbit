@@ -7,21 +7,25 @@
  * database, its heap, or the constants in CODE 1.
  *
  * The Fellowship of the Ring (parts 1 and 2) is the same program with its
- * globals in other places and C64-style pictures: struct profile.
+ * globals in other places and C64-style pictures; The Shadows of Mordor is a
+ * later version of it (ENGINE_SHADOWS, see game.c): struct profile.
  */
 #ifndef GAME_H
 #define GAME_H
 #include <stdint.h>
 #include "mem.h"
 
-/* the database's variables (pointers to them at DAT_000151bc..e0) */
+/* the database's variables (pointers to them at DAT_000151bc..e0). The Hobbit
+ * and Fellowship have the first ten, in this order; Shadows has nine (db_load). */
 enum {
     V_END_SIGNATURE,          /* written at the head of an ending file (Fellowship part 1) */
     V_FIRST_THING,
     V_SIGNATURE,              /* at the head of a saved game */
     V_START_SIGNATURE,        /* an ending file this game can start from (part 2) */
     V_PLAYER, V_RESTORE, V_SAVE, V_LIGHTS,
-    V_SHOW_ALL, V_SUBJECT, N_VARS
+    V_SHOW_ALL, V_SUBJECT,
+    V_RESTORED,               /* Shadows only: cleared after a restore */
+    N_VARS
 };
 
 /* built-in messages in CODE 1 (DAT_00015180..ac) */
@@ -99,6 +103,12 @@ struct game {
     int16_t other_idx;        /* 15f2c */
     addr other_ctx;           /* 15f2e */
 
+    /* Shadows only (their addresses there) */
+    int16_t fail_saved;       /* 15238: fail_with saved registers 1 and 2's bytes */
+    uint8_t fail_a, fail_b;   /* 15235, 15236 */
+    int16_t verb_suffix;      /* 15510: print_verb adds the verbs' suffix ("goes") */
+    int16_t to_menu;          /* 152c8: output goes to the Become menu (opcode 0x159) */
+
     /* text output */
     addr str_dst;             /* 1513e: string being built */
     int16_t to_str;           /* 15142 */
@@ -155,6 +165,7 @@ void game_init(void);         /* initial values from CODE 256 (after mem_init) *
 /* ---- the games ---- */
 
 enum { PIC_SPECTRUM, PIC_C64 };
+enum { ENGINE_HOBBIT, ENGINE_SHADOWS };
 
 struct shift { addr from; int16_t by; };
 
@@ -167,10 +178,13 @@ struct profile {
                                      each address on, add `by` (ends with from = 0) */
     int pictures;             /* PIC_SPECTRUM or PIC_C64 */
     addr dither;              /* the Mac's dither patterns for the pictures (this game's address) */
+    int engine;               /* ENGINE_HOBBIT or ENGINE_SHADOWS */
+    int cells_w, cells_h;     /* PIC_SPECTRUM: the picture's size in 8x8 cells */
 };
 extern const struct profile *profile;
 const struct profile *identify_game(const char *dir);   /* NULL if not one of them */
 addr gaddr(addr hobbit);      /* The Hobbit's address of a global -> this game's */
 
 #define PLAYER (rb(game->var[V_PLAYER]))   /* the player's object */
+#define SHADOWS (profile->engine == ENGINE_SHADOWS)
 #endif

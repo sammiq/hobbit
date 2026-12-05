@@ -5,7 +5,7 @@
  *   0x10000  CODE 1   (read-only constants: built-in messages, tables)
  *   0x17000  CODE 2
  *   A5 - n   A5 globals (initialised from CODE 256 + relocations), A5 = 0x16000;
- *            n is 0xEC8 in The Hobbit (so 0x15138), a few bytes more in Fellowship
+ *            n is 0xEC8 in The Hobbit (so 0x15138), a few bytes more in the others
  *   0x20000  the database buffer (DAT_00015148, 32000 bytes)
  * The program's globals are in struct game (game.h); M[] holds the code
  * constants, the start-up values from CODE 256 and the database.
@@ -45,10 +45,13 @@ static inline void wl(addr a, uint32_t v) { CHKW(a); M[a] = v >> 24; M[a + 1] = 
 #define LINE      0x28100  /* output line being wrapped (DAT_00015946) */
 #define PREVLINE  0x28200  /* the last input line, for "@" (DAT_00015f6c) */
 #define WORDTMP   0x28300  /* a typed word being looked up */
+#define CONSTS    0x28400  /* the strings below (CODE 1 has them at addresses that
+                              differ between the games; mem_init copies them here) */
 
-/* constant strings in CODE 1 */
-#define CSTR_STOP_NL 0x13988   /* ".\n" (copies also at 13cc4, 13cc7, 13dc0, 13dc3) */
-#define CSTR_NL      0x138ea   /* "\n" */
+/* constant strings */
+#define CSTR_STOP_NL (CONSTS)       /* ".\n" (in The Hobbit's CODE 1 at 13988, 13cc4, ...) */
+#define CSTR_NL      (CONSTS + 3)   /* "\n" (138ea) */
+#define CSTR_WORDS   (CONSTS + 5)   /* the words lookup_program_words needs (10d64..) */
 
 /* ---- helpers shared by the port ---- */
 addr off2ptr(uint16_t off);          /* jt_03: offset -> pointer */

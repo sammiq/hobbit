@@ -6,7 +6,8 @@
  * from the section start, and in The Hobbit a 16-bit length.
  *
  * The Hobbit (FUN_00018dba, FUN_00018e04, FUN_00018f52, FUN_0001903e,
- * FUN_00019142, FUN_000193a4): a 240x128 Spectrum-style screen, 30x16 cells of
+ * FUN_00019142, FUN_000193a4): a 240x128 Spectrum-style screen (176x136 in The
+ * Shadows of Mordor: profile->cells_w and cells_h), 30x16 cells of
  * 8x8, each an attribute byte (paper (a>>3)&15, ink (a>>3&8)+(a&7); bit 7 =
  * compressed) and 8, 1 or 0 bitmap bytes, then triples (colour, x, y) setting
  * single pixels. The Mac draws it doubled to 480x256.
@@ -98,44 +99,46 @@ static int load(int i, int len)
     return len;
 }
 
-/* ---- The Hobbit ---- */
+/* ---- The Hobbit and The Shadows of Mordor ---- */
+
+#define RB (profile->cells_w * 2)         /* bytes in a row of the Mac's bitmap (0x3C) */
 
 static void cell_fill(int cx, int cy, int c)          /* FUN_0001903e */
 {
-    int o = cx * 2 + cy * 0x3C0;
-    for (int r = 0; r < 8; r++, o += 0x78) {
+    int o = cx * 2 + cy * 16 * RB;
+    for (int r = 0; r < 8; r++, o += 2 * RB) {
         int t = (r & 1) * 2;
         bitmap[o] = bitmap[o + 1] = PAT(t, c);
-        bitmap[o + 0x3C] = bitmap[o + 0x3D] = PAT(t + 1, c);
+        bitmap[o + RB] = bitmap[o + RB + 1] = PAT(t + 1, c);
     }
 }
 
 static void cell_row(int cx, int cy, int r, int bits, int c)   /* FUN_00019142 */
 {
-    int o = cx * 2 + r * 0x78 + cy * 0x3C0, t = (r & 1) * 2;
+    int o = cx * 2 + r * 2 * RB + cy * 16 * RB, t = (r & 1) * 2;
     uint8_t m1 = EXPAND(bits >> 4 & 15), m2 = EXPAND(bits & 15);
     uint8_t k1 = EMASK(bits >> 4 & 15), k2 = EMASK(bits & 15);
     bitmap[o] = (PAT(t, c) & m1) | (k1 & bitmap[o]);
-    bitmap[o + 0x3C] = (PAT(t + 1, c) & m1) | (k1 & bitmap[o + 0x3C]);
+    bitmap[o + RB] = (PAT(t + 1, c) & m1) | (k1 & bitmap[o + RB]);
     bitmap[o + 1] = (PAT(t, c) & m2) | (k2 & bitmap[o + 1]);
-    bitmap[o + 0x3D] = (PAT(t + 1, c) & m2) | (k2 & bitmap[o + 0x3D]);
+    bitmap[o + RB + 1] = (PAT(t + 1, c) & m2) | (k2 & bitmap[o + RB + 1]);
 }
 
 static void plot(int x, int y, int c)     /* FUN_000193a4 */
 {
-    int o = x / 4 + y * 0x78, t = (y & 1) * 2;
-    if (o + 0x3C >= (int)sizeof bitmap) return;
+    int o = x / 4 + y * 2 * RB, t = (y & 1) * 2;
+    if (o + RB >= 16 * RB * profile->cells_h) return;
     bitmap[o] = (PAT(t, c) & PMASK(x & 3)) | (PKEEP(x & 3) & bitmap[o]);
-    bitmap[o + 0x3C] = (PAT(t + 1, c) & PMASK(x & 3)) | (PKEEP(x & 3) & bitmap[o + 0x3C]);
+    bitmap[o + RB] = (PAT(t + 1, c) & PMASK(x & 3)) | (PKEEP(x & 3) & bitmap[o + RB]);
 }
 
 static int draw_spectrum(int i)           /* FUN_00018e04 + FUN_00018f52 */
 {
     int len = index_[i + 4] << 8 | index_[i + 5];
     if (len > (int)sizeof pic || load(i, len) != len) return 0;
-    int p = 0;
-    for (int cy = 0; cy < 16; cy++)
-        for (int cx = 0; cx < 30; cx++) {
+    int p = 0, w = profile->cells_w * 8, h = profile->cells_h * 8;
+    for (int cy = 0; cy < profile->cells_h; cy++)
+        for (int cx = 0; cx < profile->cells_w; cx++) {
             uint8_t a = pic[p++];
             int paper = a >> 3 & 15, ink = (a >> 3 & 8) + (a & 7);
             uint8_t rows[8];
@@ -147,14 +150,14 @@ static int draw_spectrum(int i)           /* FUN_00018e04 + FUN_00018f52 */
                 for (int r = 0; r < 8; r++) cell_row(cx, cy, r, rows[r], ink);
             for (int r = 0; r < 8; r++)
                 for (int b = 0; b < 8; b++)
-                    colour[(cy * 8 + r) * 240 + cx * 8 + b] = rows[r] & (0x80 >> b) ? ink : paper;
+                    colour[(cy * 8 + r) * w + cx * 8 + b] = rows[r] & (0x80 >> b) ? ink : paper;
         }
     for (; p + 3 <= len; p += 3) {
         int c = pic[p] & 15, x = pic[p + 1], y = pic[p + 2];
         plot(x, y, c);
-        if (x < 240 && y < 128) colour[y * 240 + x] = c;
+        if (x < w && y < h) colour[y * w + x] = c;
     }
-    shown = (struct picture){ 240, 128, colour, spectrum_rgb, 480, 256, bitmap };
+    shown = (struct picture){ w, h, colour, spectrum_rgb, 2 * w, 2 * h, bitmap };
     return 1;
 }
 
