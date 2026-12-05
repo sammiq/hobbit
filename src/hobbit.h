@@ -27,6 +27,8 @@ void db_load(const char *path);
 void lookup_program_words(void);
 int game_save(const char *name);
 int game_restore(const char *name);
+int ending_write(const char *name, addr list);
+int ending_read(const char *name, addr list);
 
 /* interp.c */
 addr verb_rec(void);
@@ -134,6 +136,6 @@ void use_message_window(void);
 void use_main_window(void);
 void printer_switch(int16_t on);
 void player_changed(int16_t obj);
-void ui_hook_54(addr p);
-void ui_hook_55(addr p);
+void ui_save_ending(addr list);
+void ui_load_ending(addr list);
 #endif

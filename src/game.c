@@ -1,15 +1,72 @@
-/* Mac Hobbit 1.1 port: the global state and its initial values.
+/* Mac Hobbit 1.1 port: the global state and its initial values, and the games.
  *
- * The table pairs every field of struct game with the A5 global it replaces;
- * game_init copies the start-up value of each from CODE 256 (loaded into M[]
- * at 0x15138 with its relocations by mem_init). */
+ * The table pairs every field of struct game with the A5 global it replaces
+ * (its address in The Hobbit); game_init copies the start-up value of each from
+ * CODE 256 (loaded into M[] below A5 with its relocations by mem_init), at the
+ * address the global has in the game being played (gaddr). */
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 #include "mem.h"
 #include "game.h"
 
 static struct game the_game;
 struct game *game = &the_game;
+
+/* ---- the games ----
+ *
+ * The Fellowship of the Ring runs the same program as The Hobbit: the same
+ * interpreter, opcodes, parser and text code. Its globals are laid out
+ * differently, so each part lists where The Hobbit's globals are in it. The
+ * ranges come from comparing the A5 references at matching instructions of
+ * the two programs; the start-up values, built-in messages and character table
+ * are the same, and CODE 1's constants are at the same addresses. */
+
+static const struct shift no_shift[] = { { 0, 0 } };
+static const struct shift fellowship1_shift[] = {
+    { 0x15138, -4 }, { 0x15254, 4 }, { 0x152d0, 22 }, { 0x154a0, 24 }, { 0x15512, -16 },
+    { 0x159e0, -14 }, { 0x15bc6, 26 }, { 0x15c22, -106 }, { 0x15c4a, -14 }, { 0x15f26, -10 },
+    { 0x15f2a, -12 }, { 0x15f2c, 0 }, { 0, 0 } };
+static const struct shift fellowship2_shift[] = {
+    { 0x15138, -10 }, { 0x15254, -2 }, { 0x152d0, 20 }, { 0x15394, 22 }, { 0x154a0, 24 },
+    { 0x15512, -16 }, { 0x159dc, -14 }, { 0x15bc6, 26 }, { 0x15c22, -106 }, { 0x15c4a, -14 },
+    { 0x15f26, -10 }, { 0x15f2a, -12 }, { 0x15f2c, 0 }, { 0, 0 } };
+
+static const struct profile games[] = {
+    { "hobbit", "The Hobbit", 19684, 22252, 0xEC8, no_shift, PIC_SPECTRUM, 0x154aa },
+    { "fellowship1", "The Fellowship of the Ring, Part 1", 19744, 23330, 0xECC,
+      fellowship1_shift, PIC_C64, 0x154c2 },
+    { "fellowship2", "The Fellowship of the Ring, Part 2", 19744, 23352, 0xED2,
+      fellowship2_shift, PIC_C64, 0x154c2 },
+};
+const struct profile *profile = &games[0];
+
+static long file_size(const char *dir, const char *name)
+{
+    char path[1024];
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fclose(f);
+    return n;
+}
+
+const struct profile *identify_game(const char *dir)
+{
+    long c1 = file_size(dir, "CODE_1.bin"), c2 = file_size(dir, "CODE_2.bin");
+    for (size_t i = 0; i < sizeof games / sizeof *games; i++)
+        if (games[i].code1 == c1 && games[i].code2 == c2) return &games[i];
+    return NULL;
+}
+
+addr gaddr(addr a)
+{
+    int by = 0;
+    for (const struct shift *s = profile->shifts; s->from && s->from <= a; s++) by = s->by;
+    return a + by;
+}
 
 #define F(f, a) { offsetof(struct game, f), sizeof(((struct game *)0)->f), a }
 static const struct { size_t off, size; addr a; } globals[] = {
@@ -124,7 +181,7 @@ void game_init(void)
 {
     uint8_t *g = (uint8_t *)game;
     for (size_t i = 0; i < sizeof globals / sizeof *globals; i++) {
-        addr a = globals[i].a;
+        addr a = gaddr(globals[i].a);
         uint8_t b = rb(a);
         int16_t w = sw(a);
         uint32_t l = rl(a);
@@ -134,7 +191,7 @@ void game_init(void)
         case 4: memcpy(g + globals[i].off, &l, 4); break;
         }
     }
-    for (int i = 0; i < N_MSGS; i++) game->msg[i] = rl(0x15180 + 4 * i);
-    for (int i = 0; i < N_VARS; i++) game->var[i] = rl(0x151bc + 4 * i);
-    for (int i = 0; i < 257; i++) game->ctype[i] = rb(0x1555c + i);
+    for (int i = 0; i < N_MSGS; i++) game->msg[i] = rl(gaddr(0x15180) + 4 * i);
+    for (int i = 0; i < N_VARS; i++) game->var[i] = rl(gaddr(0x151bc) + 4 * i);
+    for (int i = 0; i < 257; i++) game->ctype[i] = rb(gaddr(0x1555c) + i);
 }

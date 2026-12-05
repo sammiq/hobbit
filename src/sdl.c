@@ -10,8 +10,9 @@
  *          --size n      its size in points (default 16)
  *          --pictures DIR  room pictures from DIR/roomNN.png (any size), e.g. one
  *                        of the other versions' sets; may be given more than once.
- *                        F2 cycles through them, the Mac's own pictures in colour,
- *                        and the Mac's as it showed them (black and white).
+ *                        F2 cycles through them, the Mac's pictures as it showed
+ *                        them (black and white), and the Mac's in colour. With
+ *                        no --pictures the Mac's black and white ones show first.
  *          --set n       start with the n-th of those (default 1)
  *                        A room a set has no picture for shows the Mac's. A
  *                        uniform border round a picture is cut off, and every
@@ -35,7 +36,7 @@
 #define COLUMNS 76                        /* the Mac's line width */
 #define MAX_LINES 2000                    /* scrollback */
 #define MARGIN 16
-#define PIC_W 240
+#define PIC_W 240                         /* The Hobbit's picture, for the first layout */
 #define PIC_H 128
 
 static SDL_Window *window;
@@ -45,17 +46,20 @@ static TTF_Font *font;
 static float cell_w = 8, cell_h = 16;      /* text grid */
 static SDL_Texture *picture;               /* the room picture last shown */
 static float pic_w = PIC_W, pic_h = PIC_H;  /* its size */
+static int box_w = PIC_W, box_h = PIC_H;    /* the game's own picture size: every
+                                               picture is fitted to its shape */
 
 /* picture sets, in F2 order: the --pictures directories, then the Mac's own
- * pictures in colour and as the Mac showed them (black and white) */
+ * pictures as the Mac showed them (black and white) and in colour */
 #define MAX_SETS 10
 #define MAC_COLOUR ((const char *)1)
 #define MAC_MONO ((const char *)2)
 static const char *sets[MAX_SETS];
 static int nsets, set_now, start_set;
 static int room_now = -1;                   /* the room whose picture is shown */
-static uint8_t mac_pixels[PIC_W * PIC_H];   /* the Mac's picture for it */
-static uint8_t mac_mono[60 * 256];          /* and the Mac's black and white one */
+static struct picture mac;                  /* the Mac's picture for it */
+static uint8_t mac_pixels[240 * 160];       /* (copies of its pixels) */
+static uint8_t mac_mono[0x3C00];
 
 static const char *set_name(int k)
 {
@@ -168,16 +172,17 @@ static void render_frame(void)
     if (picture) {                         /* the largest whole scale that fits the width
                                               and leaves room for some text */
         /* the box the Mac's picture fills: its largest whole scale that fits the
-           width and half the height; every picture is fitted into that box, so
+           width and 60% of the height (so Fellowship's taller pictures show about
+           as large as The Hobbit's); every picture is fitted into that box, so
            the other versions' pictures show at the same size */
-        int s = (w - 2 * MARGIN) / PIC_W;
-        while (s > 1 && PIC_H * s > h / 2) s--;
-        float box_w = s >= 1 ? (float)PIC_W * s : w - 2.0f * MARGIN;
-        float box_h = box_w * PIC_H / PIC_W;
-        float sc = box_w / pic_w < box_h / pic_h ? box_w / pic_w : box_h / pic_h;
-        SDL_FRect r = { (w - pic_w * sc) / 2.0f, MARGIN + (box_h - pic_h * sc) / 2, pic_w * sc, pic_h * sc };
+        int s = (w - 2 * MARGIN) / box_w;
+        while (s > 1 && box_h * s > h * 3 / 5) s--;
+        float bw = s >= 1 ? (float)box_w * s : w - 2.0f * MARGIN;
+        float bh = bw * box_h / box_w;
+        float sc = bw / pic_w < bh / pic_h ? bw / pic_w : bh / pic_h;
+        SDL_FRect r = { (w - pic_w * sc) / 2.0f, MARGIN + (bh - pic_h * sc) / 2, pic_w * sc, pic_h * sc };
         SDL_RenderTexture(renderer, picture, NULL, &r);
-        top += box_h + MARGIN;
+        top += bh + MARGIN;
     }
     int rows = (int)((h - top - MARGIN) / cell_h);
     if (rows < 1) rows = 1;
@@ -260,6 +265,13 @@ static int next_event(Uint32 ms)
     return EV_NONE;
 }
 
+/* a prompt took a key: drop the text it typed, so it doesn't land in the next line */
+static void drop_typed_text(void)
+{
+    SDL_PumpEvents();
+    SDL_FlushEvent(SDL_EVENT_TEXT_INPUT);
+}
+
 /* ---- the platform ---- */
 
 static const char *find_font(const char *given)
@@ -303,8 +315,8 @@ int platform_init(int *argc, char **argv)
         else argv[k++] = argv[i];
     }
     *argc = k;
-    sets[nsets++] = MAC_COLOUR;             /* the first set given is shown first */
-    sets[nsets++] = MAC_MONO;
+    sets[nsets++] = MAC_MONO;               /* the first set given is shown first */
+    sets[nsets++] = MAC_COLOUR;
     if (start_set > 0 && start_set < nsets) set_now = start_set;
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
@@ -427,7 +439,10 @@ void platform_wait_key(void)
     size_t l = strlen(cur);
     add_text("[press a key]");
     if (script) { char b[8]; script_line(b, sizeof b); }
-    else while (next_event(250) != EV_KEY) {}
+    else {
+        while (next_event(250) != EV_KEY) {}
+        drop_typed_text();
+    }
     cur[l] = 0;
 }
 
@@ -445,18 +460,19 @@ int platform_ask_yes(const char *question)
     for (;;) {
         int ev = next_event(250);
         if (ev == EV_KEY && (last_key == SDLK_Y || last_key == SDLK_N)) {
+            drop_typed_text();
             add_text(last_key == SDLK_Y ? "Yes\n" : "No\n");
             return last_key == SDLK_Y;
         }
     }
 }
 
-void platform_ask_file(const char *question, char *buf, int n)
+void platform_ask_file(const char *question, const char *deflt, char *buf, int n)
 {
     if (cur[0]) add_text("\n");
     add_text(question);
     add_text(": ");
-    SDL_strlcpy(input, "hobbit.sav", sizeof input);
+    SDL_strlcpy(input, deflt, sizeof input);
     edit_line(buf, n, 0);
 }
 
@@ -510,29 +526,37 @@ static void show_picture(void)
         picture = SDL_CreateTextureFromSurface(renderer, img);
         pic_w = (float)img->w; pic_h = (float)img->h;
         SDL_DestroySurface(img);
-    } else if (set == MAC_MONO) {          /* 480 x 256, a set bit black */
-        static uint8_t rgb[480 * 256 * 3];
-        for (int i = 0; i < 480 * 256; i++)
+    } else if (set == MAC_MONO) {          /* a set bit black */
+        static uint8_t rgb[sizeof mac_mono * 8 * 3];
+        int n = mac.mono_w * mac.mono_h;
+        for (int i = 0; i < n; i++)
             memset(rgb + 3 * i, mac_mono[i >> 3] & (0x80 >> (i & 7)) ? 0 : 255, 3);
-        picture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STATIC, 480, 256);
-        if (picture) SDL_UpdateTexture(picture, NULL, rgb, 480 * 3);
-        pic_w = 480; pic_h = 256;
+        picture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STATIC, mac.mono_w, mac.mono_h);
+        if (picture) SDL_UpdateTexture(picture, NULL, rgb, mac.mono_w * 3);
+        pic_w = (float)mac.mono_w; pic_h = (float)mac.mono_h;
     } else {
-        static uint8_t rgb[PIC_W * PIC_H * 3];
-        for (int i = 0; i < PIC_W * PIC_H; i++)
-            memcpy(rgb + 3 * i, spectrum_rgb[mac_pixels[i] & 15], 3);
-        picture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STATIC, PIC_W, PIC_H);
-        if (picture) SDL_UpdateTexture(picture, NULL, rgb, PIC_W * 3);
-        pic_w = PIC_W; pic_h = PIC_H;
+        static uint8_t rgb[sizeof mac_pixels * 3];
+        for (int i = 0; i < mac.w * mac.h; i++)
+            memcpy(rgb + 3 * i, mac.rgb[mac_pixels[i] & 15], 3);
+        picture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STATIC, mac.w, mac.h);
+        if (picture) SDL_UpdateTexture(picture, NULL, rgb, mac.w * 3);
+        pic_w = (float)mac.w; pic_h = (float)mac.h;
     }
     /* sharp pixels; at a scale that isn't whole, PIXELART keeps them even */
     if (picture) SDL_SetTextureScaleMode(picture, SDL_SCALEMODE_PIXELART);
 }
 
-void platform_picture(int room, const uint8_t *pixels, const uint8_t *mono)
+void platform_picture(int room, const struct picture *p)
 {
     room_now = room;
-    memcpy(mac_pixels, pixels, sizeof mac_pixels);
-    memcpy(mac_mono, mono, sizeof mac_mono);
+    mac = *p;
+    memcpy(mac_pixels, p->pixels, (size_t)p->w * p->h);
+    memcpy(mac_mono, p->mono, (size_t)p->mono_w / 8 * p->mono_h);
+    box_w = p->w; box_h = p->h;
     show_picture();
+}
+
+void platform_title(const char *title)
+{
+    SDL_SetWindowTitle(window, title);
 }

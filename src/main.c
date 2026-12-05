@@ -2,10 +2,11 @@
  * (windows, dialogs, Standard File, pictures, printer), passed on to a front end
  * (platform.h: console.c or sdl.c).
  *
- * Usage: hobbit [front-end options] [-t seconds] [-s seed] [datadir]
- *   datadir the directory tools/extract_mac.py made from your Mac disk image:
- *           Hobbit.data and CODE_1.bin, CODE_2.bin, CODE_256.bin, CODE_257.bin
- *           (default: data, or ../data when run from src/)
+ * Usage: hobbit [front-end options] [-t seconds] [-s seed] [game]
+ *   game    the folder tools/extract_mac.py made from your Mac disk image
+ *           (game.data and CODE_1.bin, CODE_2.bin, CODE_256.bin, CODE_257.bin),
+ *           or its name under data/: hobbit, fellowship1, fellowship2. By default
+ *           the first of these in data/ (or ../data/ when run from src/).
  *   -t n    input time-out in seconds, after which time passes (default 20,
  *           as GVAL "Time_Out_Delay"; 0 = wait for ever)
  *   -s n    random seed (the Mac seeds it from how long the title screen shows)
@@ -50,8 +51,6 @@ void use_message_window(void) {}                       /* jt_3E: output to the m
 void use_main_window(void) {}                          /* jt_3F: output to the main window */
 void printer_switch(int16_t on) { (void)on; }          /* jt_47: printer on/off */
 void player_changed(int16_t obj) { (void)obj; }        /* jt_49 */
-void ui_hook_54(addr p) { (void)p; }                   /* jt_54 */
-void ui_hook_55(addr p) { (void)p; }                   /* jt_55 */
 
 /* the start/restart dialog (ui_start_dialog): 1 new game, 0 carry on, -1 quit */
 static int ui_start_dialog(int16_t why)  /* jt_39 */
@@ -61,11 +60,14 @@ static int ui_start_dialog(int16_t why)  /* jt_39 */
     return platform_ask_yes("Play again?") ? 1 : -1;
 }
 
+static char save_name[64];                          /* hobbit.sav, fellowship1.sav... */
+#define ENDING_NAME "fellowship.end"
+
 static void ui_save_game(int16_t how)            /* jt_53: save */
 {
     char name[256], msg[300];
     (void)how;
-    platform_ask_file("Save as", name, sizeof name);
+    platform_ask_file("Save as", save_name, name, sizeof name);
     if (!name[0]) return;
     if (!game_save(name)) {
         snprintf(msg, sizeof msg, "Couldn't save %s.", name);
@@ -76,7 +78,7 @@ static void ui_save_game(int16_t how)            /* jt_53: save */
 static int ui_restore_game(void)                    /* jt_52: restore */
 {
     char name[256], msg[300];
-    platform_ask_file("Restore from", name, sizeof name);
+    platform_ask_file("Restore from", save_name, name, sizeof name);
     if (!name[0]) return 0;
     if (!game_restore(name)) {
         snprintf(msg, sizeof msg, "Couldn't restore %s.", name);
@@ -86,10 +88,68 @@ static int ui_restore_game(void)                    /* jt_52: restore */
     return 1;
 }
 
+/* the end of Fellowship part 1: save the hobbits for part 2 (Fellowship's jt_57) */
+void ui_save_ending(addr list)  /* jt_54 */
+{
+    char name[256], msg[300];
+    if (!platform_ask_yes("Would you like to save this ending to Part 1?")) return;
+    platform_ask_file("Save ending as", ENDING_NAME, name, sizeof name);
+    if (name[0] && !ending_write(name, list)) {
+        snprintf(msg, sizeof msg, "Couldn't save %s.", name);
+        platform_message(msg);
+    }
+}
+
+/* the start of part 2: carry on from part 1's ending (Fellowship's jt_58) */
+void ui_load_ending(addr list)  /* jt_55 */
+{
+    char name[256], msg[300];
+    if (!platform_ask_yes("Would you like to load an ending from Part 1?")) return;
+    platform_ask_file("Load ending from", ENDING_NAME, name, sizeof name);
+    if (!name[0]) return;
+    int r = ending_read(name, list);
+    if (r == 1) return;
+    snprintf(msg, sizeof msg, r < 0 ? "Wrong file format." : "Couldn't load %s.", name);
+    platform_message(msg);
+}
+
+/* the game's files: arg itself or data/arg; with no arg, the first game in data/ */
+static int has_game(const char *dir, char *path, size_t n)
+{
+    static const char *data[] = { "game.data", "Hobbit.data" };   /* (the latter from older tools) */
+    for (int i = 0; i < 2; i++) {
+        snprintf(path, n, "%s/%s", dir, data[i]);
+        FILE *f = fopen(path, "rb");
+        if (f) { fclose(f); return 1; }
+    }
+    return 0;
+}
+
+static const char *find_game(const char *arg, char *path, size_t n)
+{
+    static char dir[1024];
+    static const char *games[] = { "", "/hobbit", "/fellowship1", "/fellowship2" };
+    static const char *roots[] = { "data", "../data" };
+    if (arg) {
+        if (has_game(arg, path, n)) return arg;
+        for (int r = 0; r < 2; r++) {
+            snprintf(dir, sizeof dir, "%s/%s", roots[r], arg);
+            if (has_game(dir, path, n)) return dir;
+        }
+        return NULL;
+    }
+    for (int r = 0; r < 2; r++)
+        for (int g = 0; g < 4; g++) {
+            snprintf(dir, sizeof dir, "%s%s", roots[r], games[g]);
+            if (has_game(dir, path, n)) return dir;
+        }
+    return NULL;
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = NULL;
-    char path[1024];
+    char path[1100];                       /* a folder (up to 1024) and a file name */
     uint32_t seed = time(NULL);
     if (!platform_init(&argc, argv)) return 1;
     for (int i = 1; i < argc; i++) {
@@ -97,23 +157,20 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-s") && i + 1 < argc) seed = strtoul(argv[++i], 0, 0);
         else dir = argv[i];
     }
-    if (!dir) {                            /* data, or ../data from src/ */
-        FILE *f = fopen("data/Hobbit.data", "rb");
-        dir = f ? "data" : "../data";
-        if (f) fclose(f);
-    }
     trace = getenv("HTRACE") != NULL;
     if (trace) setvbuf(stdout, NULL, _IONBF, 0);
-    snprintf(path, sizeof path, "%s/Hobbit.data", dir);
-    FILE *check = fopen(path, "rb");
-    if (!check) {
+    const char *arg = dir;
+    dir = find_game(arg, path, sizeof path);
+    if (!dir) {
         fprintf(stderr, "Can't find %s: make it from your own copy of the Mac game with\n"
-                        "  python3 tools/extract_mac.py YOUR_DISK_IMAGE data\n", path);
+                        "  python3 tools/extract_mac.py YOUR_DISK_IMAGE data\n",
+                arg ? arg : "a game in data/");
         return 1;
     }
-    fclose(check);
     mem_init(dir);
     game_init();
+    platform_title(profile->title);
+    snprintf(save_name, sizeof save_name, "%s.sav", profile->id);
     pictures_init(path);
     game->db = DBADDR;                     /* FUN_0001075a: NewPtr(32000) */
     game->width = platform_columns();      /* line width (76 on the Mac) */

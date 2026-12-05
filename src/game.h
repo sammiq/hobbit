@@ -1,10 +1,13 @@
-/* Mac Hobbit 1.1 port: the program's global state.
+/* Mac Hobbit 1.1 port: the program's global state, and the games it runs.
  *
  * The Mac program keeps these in its A5 globals; each field's comment gives the
- * original address (DAT_000xxxxx in the Mac program). Fields that start with
- * a value other than zero get it from CODE 256 at start-up (game_init), so
- * nothing is hard-coded. Pointers (addr) point into M[]: the database, its
- * heap, or the constants in CODE 1.
+ * original address in The Hobbit (DAT_000xxxxx in the Mac program). Fields that
+ * start with a value other than zero get it from CODE 256 at start-up
+ * (game_init), so nothing is hard-coded. Pointers (addr) point into M[]: the
+ * database, its heap, or the constants in CODE 1.
+ *
+ * The Fellowship of the Ring (parts 1 and 2) is the same program with its
+ * globals in other places and C64-style pictures: struct profile.
  */
 #ifndef GAME_H
 #define GAME_H
@@ -13,7 +16,11 @@
 
 /* the database's variables (pointers to them at DAT_000151bc..e0) */
 enum {
-    V_0, V_FIRST_THING, V_SIGNATURE, V_3, V_PLAYER, V_RESTORE, V_SAVE, V_LIGHTS,
+    V_END_SIGNATURE,          /* written at the head of an ending file (Fellowship part 1) */
+    V_FIRST_THING,
+    V_SIGNATURE,              /* at the head of a saved game */
+    V_START_SIGNATURE,        /* an ending file this game can start from (part 2) */
+    V_PLAYER, V_RESTORE, V_SAVE, V_LIGHTS,
     V_SHOW_ALL, V_SUBJECT, N_VARS
 };
 
@@ -34,7 +41,7 @@ struct actor {
     int16_t fail;             /* run when an ordered action fails */
     int16_t main;             /* the actor's main routine */
 };
-#define MAX_ACTORS 20
+#define MAX_ACTORS 32         /* The Hobbit has 20, Fellowship 26 and 31 */
 
 struct game {
     /* run state */
@@ -144,6 +151,26 @@ struct game {
 
 extern struct game *game;
 void game_init(void);         /* initial values from CODE 256 (after mem_init) */
+
+/* ---- the games ---- */
+
+enum { PIC_SPECTRUM, PIC_C64 };
+
+struct shift { addr from; int16_t by; };
+
+struct profile {
+    const char *id;           /* its folder under data/, and its save file's name */
+    const char *title;
+    long code1, code2;        /* the sizes of CODE 1 and 2, which tell the games apart */
+    uint32_t globals;         /* bytes of A5 globals (CODE 0): CODE 256 goes at A5 minus this */
+    const struct shift *shifts;   /* where The Hobbit's globals are in this game: from
+                                     each address on, add `by` (ends with from = 0) */
+    int pictures;             /* PIC_SPECTRUM or PIC_C64 */
+    addr dither;              /* the Mac's dither patterns for the pictures (this game's address) */
+};
+extern const struct profile *profile;
+const struct profile *identify_game(const char *dir);   /* NULL if not one of them */
+addr gaddr(addr hobbit);      /* The Hobbit's address of a global -> this game's */
 
 #define PLAYER (rb(game->var[V_PLAYER]))   /* the player's object */
 #endif

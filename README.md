@@ -1,9 +1,12 @@
-# *The Hobbit* portable adventure engine
+# *Inglish* portable adventure engine
 
-A portable C version of the game engine of the *The Hobbit* (version 1.1),
-Melbourne House's adventure game. It runs the original Mac versions's own data unchanged:
-the bytecode, text and tables are interpreted exactly as the Mac program does. It
-has two front ends: a plain console, and an SDL3 window with the room pictures.
+A portable C version of the *Inglish* adventure game engine, as used in
+Melbourne House's adventure games *The Hobbit* (version 1.1) and
+*The Fellowship of the Ring* (parts 1 and 2, version 1.0),
+as it ran on the Macintosh. It runs each game's own data unchanged: the bytecode,
+text and tables are interpreted exactly as the Mac program does.
+It has two front ends: a plain console, and an SDL3 window with
+the room pictures displayed at the top.
 
 **No game data is included.** This repository holds only the engine and tools.
 To play you need your own copy of the Mac game, as a disk image; the tools turn it
@@ -16,7 +19,7 @@ from your own copies of those disks.
 *The Hobbit* was initially developed by Australian software house Beam Software,
 and published by Melbourne House, for the Sinclair ZX Spectrum in 1982.
 
-The text parser, called *Inglish*, was praised on release for its advanced vocabulary
+The *Inglish* text parser was praised on release for its advanced vocabulary
 handling (for the time) which allowed for input to be written in a more intuitive fashion,
 allowing the player to more easily interact with the game world.
 
@@ -27,8 +30,10 @@ The Mac version was the last version published and is unique in that it runs byt
 interpreted scripts rather than the game being hard-coded. The tape versions have much
 more primitive graphics than disk versions, probably due to space and load times.
 
-The Inglish parser was subsequently used in the games: Sherlock, The Fellowship of the Ring,
-The Shadows of Mordor and The Crack of Doom.
+*The Fellowship of the Ring* followed in 1985 as the start of a trilogy of
+*The Lord of the Rings* game adaptations, with the sequels *The Shadows of Mordor*
+released in 1987 and *The Crack of Doom* in 1989. Due to declining demand for
+ZX Spectrum games, the last game was not released on the Spectrum.
 
 ## What you need
 
@@ -38,21 +43,25 @@ The Shadows of Mordor and The Crack of Doom.
   libsdl3-ttf-dev`), and `pkg-config`.
 - Python 3 for the tools. `extract_mac.py` needs nothing else; the picture tools
   need Pillow (`pip install pillow`).
-- Your Mac *The Hobbit* 1.1 disk image: the 800K floppy as a raw HFS volume (or a
-  DiskCopy 4.2 image).
+- Your Mac disk image: *The Hobbit* 1.1, or *The Fellowship of the Ring* 1.0 (both
+  parts are on one disk). The 800K floppy as a raw HFS volume, or a DiskCopy 4.2 image.
 
 ## Getting started
 
-    python3 tools/extract_mac.py YOUR_MAC_DISK.dsk data   # makes data/
+    python3 tools/extract_mac.py YOUR_MAC_DISK.dsk data   # makes data/hobbit, or
+                                                         # data/fellowship1 and data/fellowship2
     make                                                 # builds src/hobbit and src/hobbit-sdl
     src/hobbit-sdl                                       # or src/hobbit for the console
+    src/hobbit-sdl fellowship1                           # a particular game
 
-`extract_mac.py` finds the game on the disk and writes `data/Hobbit.data` (the
-application's data fork: database, title screen, pictures) and
-`data/CODE_1.bin`, `CODE_2.bin`, `CODE_256.bin`, `CODE_257.bin` (code resources the
+`extract_mac.py` finds the games on the disk and writes, for each, a folder with
+`game.data` (the application's data fork: database, title screen, pictures) and
+`CODE_1.bin`, `CODE_2.bin`, `CODE_256.bin`, `CODE_257.bin` (code resources the
 engine takes its built-in messages and start-up values from). The programs look for
-`data/` in the current directory or one level up; or give the directory as the
-last argument.
+`data/` in the current directory or one level up. The last argument picks the game:
+its name (`hobbit`, `fellowship1`, `fellowship2`) or the path of its folder. Without
+one they play the first of those found. A `data/` folder made by an older
+`extract_mac.py` (`Hobbit.data` with no subfolder) still works.
 
 `make hobbit` or `make hobbit-sdl` builds just one; the console version needs only
 a C compiler.
@@ -67,11 +76,18 @@ Both versions:
 
 Type commands at the `>` prompt, as in the original ("take the rope", "say to
 thorin "go east"", `@` repeats the last command). `save` and `restore` ask for a
-file name (default `hobbit.sav`).
+file name (default `hobbit.sav`, `fellowship1.sav`, `fellowship2.sav`).
+
+*The Fellowship of the Ring* starts by asking which hobbits you play: type their
+names ("frodo sam"). At the end of part 1 the game offers to save the ending
+(default `fellowship.end`). Part 2 offers to load it when it starts, so the
+hobbits and what they carry go on from part 1.
 
 **Console** (`src/hobbit`): text on stdin/stdout. Each room picture the Mac would
-show is saved as `pictures/roomNN.png` (Spectrum colours) and `roomNN-mac.png` (the
+show is saved as `pictures/roomNN.png` in its own colours and as `roomNN-mac.png` (the
 Mac's black-and-white version); `-p DIR` picks another folder, `-n` turns it off.
+*The Hobbit*'s pictures are Spectrum-style (240×128), and *Fellowship*'s are C64
+multicolour screens (192×160), shown in the C64's colours.
 
 **Window** (`src/hobbit-sdl`): the room picture at the top, the text below.
 
@@ -91,7 +107,7 @@ Mac's black-and-white version); `-p DIR` picks another folder, `-n` turns it off
 Text is drawn in Liberation Mono (in `src/fonts`, SIL Open Font Licence), or SDL's
 built-in font if no font is found.
 
-## Pictures from other versions
+## Pictures from other versions of *The Hobbit*
 
 The engine numbers its pictures by room. These tools decode the other versions'
 pictures from your own disk images into a folder of `roomNN.png` with the same
@@ -109,8 +125,9 @@ Then, for example:
 
     src/hobbit-sdl --pictures pictures-c64 --pictures pictures-dos
 
-F2 cycles through the folders given, the Mac's own pictures in colour, and the Mac's
-pictures as it showed them (black and white). Any size of picture works: a plain
+F2 cycles through the folders given, the Mac's pictures as it showed them
+(black and white), and the Mac's pictures in colour. Without `--pictures` the
+window starts with the Mac's black and white pictures. Any size of picture works: a plain
 border is cut off and each is fitted to the size the Mac's is shown at. A room a
 folder has no picture for (the MSX has 22) shows the Mac's.
 
@@ -128,8 +145,8 @@ Notes on the versions:
 ## Layout
 
     src/        the engine (C99): game code, console.c and sdl.c front ends, fonts/
-    tools/      extract_mac.py, and the picture decoders (c64pic, bbcpic + teletext,
-                msxpic, dospic + hobbitpic)
+    tools/      extract_mac.py, and The Hobbit's picture decoders for other versions
+                (c64pic, bbcpic + teletext, msxpic, dospic + hobbitpic)
     docs/       internals.md: how the engine is organised
     data/       made by extract_mac.py from your disk; not part of the repository
 

@@ -4,7 +4,8 @@
  * address space M[] so that 32-bit pointers stored in the data keep working:
  *   0x10000  CODE 1   (read-only constants: built-in messages, tables)
  *   0x17000  CODE 2
- *   0x15138  A5 globals (initialised from CODE 256 + relocations), A5 = 0x16000
+ *   A5 - n   A5 globals (initialised from CODE 256 + relocations), A5 = 0x16000;
+ *            n is 0xEC8 in The Hobbit (so 0x15138), a few bytes more in Fellowship
  *   0x20000  the database buffer (DAT_00015148, 32000 bytes)
  * The program's globals are in struct game (game.h); M[] holds the code
  * constants, the start-up values from CODE 256 and the database.
@@ -15,6 +16,7 @@
 
 #define MEMSIZE 0x30000
 #define DBADDR  0x20000
+#define A5      0x16000
 extern uint8_t M[MEMSIZE];
 
 typedef uint32_t addr;

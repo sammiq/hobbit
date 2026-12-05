@@ -1,16 +1,28 @@
-/* Mac Hobbit 1.1 port: room pictures (FUN_00018dba, FUN_00018e04, FUN_00018f52,
- * FUN_0001903e, FUN_00019142, FUN_000193a4), handed to the front end
+/* Mac Hobbit 1.1 port: room pictures, handed to the front end
  * (platform_picture), and saved as PNG files on request (picture_save).
  *
  * The picture section starts at the long at data fork +8: a long n, then an
- * n-byte index of 6-byte entries (picture = room number, 24-bit offset from the
- * section start, 16-bit length; FF ends it). A picture is a 240x128 Spectrum-style
- * screen: 30x16 cells of 8x8, each an attribute byte (paper (a>>3)&15, ink
- * (a>>3&8)+(a&7); bit 7 = compressed) and 8, 1 or 0 bitmap bytes, then triples
- * (colour, x, y) setting single pixels. The Mac draws it doubled to 480x256 with
- * a dither pattern per colour (tables in the A5 globals from CODE 256).
+ * n-byte index (FF ends it) of entries: picture = room number, 24-bit offset
+ * from the section start, and in The Hobbit a 16-bit length.
  *
- * picture_save writes it twice: roomNN.png in the Spectrum colours and
+ * The Hobbit (FUN_00018dba, FUN_00018e04, FUN_00018f52, FUN_0001903e,
+ * FUN_00019142, FUN_000193a4): a 240x128 Spectrum-style screen, 30x16 cells of
+ * 8x8, each an attribute byte (paper (a>>3)&15, ink (a>>3&8)+(a&7); bit 7 =
+ * compressed) and 8, 1 or 0 bitmap bytes, then triples (colour, x, y) setting
+ * single pixels. The Mac draws it doubled to 480x256.
+ *
+ * The Fellowship of the Ring (its FUN_0001910e, FUN_0001925a, FUN_00019404,
+ * FUN_000194a2, FUN_0001956a): a C64 multicolour character screen, 24x20 cells
+ * of 4x8 double-width pixels (192x160). A tile count n (0 = 256), the three
+ * shared colours (for pixel values 0-2), n tiles of 8 bytes (2 bits a pixel),
+ * the 480 cells' tile numbers, then their colours (for value 3), a nibble each,
+ * high nibble first. The last row of cells leaves value 0 unpainted. The Mac
+ * draws each pixel as 4x2 (384x320).
+ *
+ * Both Macs draw a colour as a dither pattern that depends on the row's parity
+ * (tables in the A5 globals from CODE 256).
+ *
+ * picture_save writes it twice: roomNN.png in the original colours and
  * roomNN-mac.png as the Mac showed it. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,22 +32,33 @@
 #include "platform.h"
 
 static const char *datapath;
-static uint8_t *index_;                   /* DAT_00015264 */
+static uint8_t *index_;
 static uint32_t base, nindex;
 static int pending = -1;                  /* picture to draw at picture_close */
-static int last = -1;
-                                          /* DAT_000154a0: picture last drawn */
+static int last = -1;                     /* picture last drawn */
 
-static uint8_t pic[0x1900];               /* DAT_00015268 */
-static uint8_t bitmap[0x3C00];            /* DAT_00015260: 480x256, 60 bytes a row */
-static uint8_t colour[128][240];
+static uint8_t pic[0x1900];               /* the picture's bytes */
+static uint8_t bitmap[0x3C00];            /* the Mac's: 480x256 or 384x320 */
+static uint8_t colour[160 * 240];         /* in its own colours */
+static struct picture shown;
 
-#define PAT(t, c) rb(0x154aa + 0x10 * (t) + (c))   /* dither: 0 even row, 1 even row lower line,
-                                                       2 odd row, 3 odd row lower line */
-#define EXPAND(n) rb(0x154ea + (n))       /* nibble -> doubled bits */
-#define EMASK(n)  rb(0x154fa + (n))
-#define PMASK(n)  rb(0x1550a + (n))
-#define PKEEP(n)  rb(0x1550e + (n))
+static const uint8_t spectrum_rgb[16][3] = {
+    {0, 0, 0}, {0, 0, 0xCD}, {0xCD, 0, 0}, {0xCD, 0, 0xCD}, {0, 0xCD, 0}, {0, 0xCD, 0xCD}, {0xCD, 0xCD, 0}, {0xCD, 0xCD, 0xCD},
+    {0, 0, 0}, {0, 0, 0xFF}, {0xFF, 0, 0}, {0xFF, 0, 0xFF}, {0, 0xFF, 0}, {0, 0xFF, 0xFF}, {0xFF, 0xFF, 0}, {0xFF, 0xFF, 0xFF} };
+static const uint8_t c64_rgb[16][3] = {      /* as VICE 3.10 shows them by default */
+    {0, 0, 0}, {255, 255, 255}, {175, 60, 88}, {126, 243, 214}, {170, 64, 245}, {98, 213, 50},
+    {44, 61, 236}, {255, 255, 70}, {183, 99, 30}, {119, 83, 0}, {238, 123, 149}, {98, 98, 98},
+    {148, 148, 148}, {183, 255, 134}, {115, 133, 255}, {205, 205, 205} };
+
+/* dither: table 0 even row, 1 even row lower line, 2 odd row, 3 odd row lower
+ * line in The Hobbit; Fellowship's 0-1 are for odd rows, 2-3 for even ones */
+#define PAT(t, c) rb(profile->dither + 0x10 * (t) + (c))
+#define EXPAND(n) rb(profile->dither + 0x40 + (n))   /* nibble -> doubled bits */
+#define EMASK(n)  rb(profile->dither + 0x50 + (n))
+#define PMASK(n)  rb(profile->dither + 0x60 + (n))
+#define PKEEP(n)  rb(profile->dither + 0x64 + (n))
+
+static int entry_size(void) { return profile->pictures == PIC_SPECTRUM ? 6 : 4; }
 
 void pictures_init(const char *data)
 {
@@ -56,10 +79,26 @@ void pictures_init(const char *data)
 
 static int find(int n)                    /* FUN_00018dba */
 {
-    for (uint32_t i = 0; index_ && i + 6 <= nindex && index_[i] != 0xFF; i += 6)
+    int k = entry_size();
+    for (uint32_t i = 0; index_ && i + k <= nindex && index_[i] != 0xFF; i += k)
         if (index_[i] == n) return (int)i;
     return -1;
 }
+
+/* read up to len bytes of the picture at index entry i into pic[]: how many, or 0 */
+static int load(int i, int len)
+{
+    uint32_t off = (uint32_t)index_[i + 1] << 16 | index_[i + 2] << 8 | index_[i + 3];
+    FILE *f = fopen(datapath, "rb");
+    if (!f) return 0;
+    if (len > (int)sizeof pic) len = sizeof pic;
+    if (fseek(f, base + off, SEEK_SET)) len = 0;
+    else len = (int)fread(pic, 1, len, f);
+    fclose(f);
+    return len;
+}
+
+/* ---- The Hobbit ---- */
 
 static void cell_fill(int cx, int cy, int c)          /* FUN_0001903e */
 {
@@ -90,17 +129,10 @@ static void plot(int x, int y, int c)     /* FUN_000193a4 */
     bitmap[o + 0x3C] = (PAT(t + 1, c) & PMASK(x & 3)) | (PKEEP(x & 3) & bitmap[o + 0x3C]);
 }
 
-static int draw(int i)                    /* FUN_00018e04 + FUN_00018f52 */
+static int draw_spectrum(int i)           /* FUN_00018e04 + FUN_00018f52 */
 {
-    uint32_t off = (uint32_t)index_[i + 1] << 16 | index_[i + 2] << 8 | index_[i + 3];
     int len = index_[i + 4] << 8 | index_[i + 5];
-    FILE *f = fopen(datapath, "rb");
-    if (!f) return 0;
-    if (len > (int)sizeof pic || fseek(f, base + off, SEEK_SET) || fread(pic, 1, len, f) != (size_t)len) {
-        fclose(f);
-        return 0;
-    }
-    fclose(f);
+    if (len > (int)sizeof pic || load(i, len) != len) return 0;
     int p = 0;
     for (int cy = 0; cy < 16; cy++)
         for (int cx = 0; cx < 30; cx++) {
@@ -115,14 +147,54 @@ static int draw(int i)                    /* FUN_00018e04 + FUN_00018f52 */
                 for (int r = 0; r < 8; r++) cell_row(cx, cy, r, rows[r], ink);
             for (int r = 0; r < 8; r++)
                 for (int b = 0; b < 8; b++)
-                    colour[cy * 8 + r][cx * 8 + b] = rows[r] & (0x80 >> b) ? ink : paper;
+                    colour[(cy * 8 + r) * 240 + cx * 8 + b] = rows[r] & (0x80 >> b) ? ink : paper;
         }
     for (; p + 3 <= len; p += 3) {
         int c = pic[p] & 15, x = pic[p + 1], y = pic[p + 2];
         plot(x, y, c);
-        if (x < 240 && y < 128) colour[y][x] = c;
+        if (x < 240 && y < 128) colour[y * 240 + x] = c;
     }
+    shown = (struct picture){ 240, 128, colour, spectrum_rgb, 480, 256, bitmap };
     return 1;
+}
+
+/* ---- The Fellowship of the Ring ---- */
+
+/* paint the 4 Mac pixels of mask (F0 or 0F) at o, and the line below, in colour c */
+static void c64_paint(int odd_row, int o, int mask, int c)    /* FUN_0001956a */
+{
+    int t = odd_row ? 0 : 2;
+    bitmap[o] |= mask & PAT(t, c);
+    bitmap[o + 0x30] |= mask & PAT(t + 1, c);
+}
+
+static int draw_c64(int i)                /* FUN_0001910e + FUN_0001925a */
+{
+    int len = load(i, sizeof pic);
+    int ntiles = len ? (pic[0] ? pic[0] : 256) : 0;
+    const uint8_t *shared = pic + 1, *tiles = pic + 4, *map = tiles + 8 * ntiles, *cols = map + 480;
+    if (!len || cols + 240 > pic + len) return 0;
+    memset(bitmap, 0, sizeof bitmap);
+    for (int cell = 0; cell < 480; cell++) {
+        int cx = cell % 24, cy = cell / 24, tile = map[cell];
+        int c3 = cell & 1 ? cols[cell >> 1] & 15 : cols[cell >> 1] >> 4;
+        for (int r = 0; r < 8; r++) {
+            int bits = tile < ntiles ? tiles[8 * tile + r] : 0, y = cy * 8 + r;
+            for (int k = 0; k < 4; k++) {      /* FUN_00019404 / FUN_000194a2 */
+                int v = bits >> (6 - 2 * k) & 3, c = v == 3 ? c3 : shared[v] & 15;
+                if (v == 0 && cy == 19) c = 1; /* the last row leaves 0 unpainted (white) */
+                else c64_paint(r & 1, cx * 2 + (k >> 1) + y * 0x60, k & 1 ? 0x0F : 0xF0, c);
+                colour[y * 192 + cx * 8 + 2 * k] = colour[y * 192 + cx * 8 + 2 * k + 1] = c;
+            }
+        }
+    }
+    shown = (struct picture){ 192, 160, colour, c64_rgb, 384, 320, bitmap };
+    return 1;
+}
+
+static int draw(int i)
+{
+    return profile->pictures == PIC_SPECTRUM ? draw_spectrum(i) : draw_c64(i);
 }
 
 /* ---- a small PNG writer (stored deflate blocks, no zlib needed) ---- */
@@ -188,29 +260,31 @@ static void write_png(const char *path, int w, int h, int bits, int ctype,
     fclose(f);
 }
 
-const uint8_t spectrum_rgb[16][3] = {
-    {0, 0, 0}, {0, 0, 0xCD}, {0xCD, 0, 0}, {0xCD, 0, 0xCD}, {0, 0xCD, 0}, {0, 0xCD, 0xCD}, {0xCD, 0xCD, 0}, {0xCD, 0xCD, 0xCD},
-    {0, 0, 0}, {0, 0, 0xFF}, {0xFF, 0, 0}, {0xFF, 0, 0xFF}, {0, 0xFF, 0}, {0, 0xFF, 0xFF}, {0xFF, 0xFF, 0}, {0xFF, 0xFF, 0xFF} };
 
 /* write the picture last drawn (room n) to dir as roomNN.png and roomNN-mac.png */
 void picture_save(const char *dir, int n)
 {
-    static uint8_t raw[256 * 241];
+    static uint8_t raw[320 * 61];
+    uint8_t plte[16 * 3];
     char path[1024];
+    if (!shown.pixels) return;
     uint8_t *q = raw;
-    for (int y = 0; y < 128; y++) {               /* colour: 4-bit palette */
+    for (int y = 0; y < shown.h; y++) {           /* colour: 4-bit palette */
+        const uint8_t *row = shown.pixels + y * shown.w;
         *q++ = 0;
-        for (int x = 0; x < 240; x += 2) *q++ = colour[y][x] << 4 | colour[y][x + 1];
+        for (int x = 0; x < shown.w; x += 2) *q++ = row[x] << 4 | row[x + 1];
     }
+    memcpy(plte, shown.rgb, sizeof plte);
     snprintf(path, sizeof path, "%s/room%02d.png", dir, n);
-    write_png(path, 240, 128, 4, 3, &spectrum_rgb[0][0], 16, raw, q - raw);
+    write_png(path, shown.w, shown.h, 4, 3, plte, 16, raw, q - raw);
     q = raw;
-    for (int y = 0; y < 256; y++) {               /* the Mac's bitmap: 1 = black */
+    int bw = shown.mono_w / 8;
+    for (int y = 0; y < shown.mono_h; y++) {      /* the Mac's bitmap: 1 = black */
         *q++ = 0;
-        for (int x = 0; x < 60; x++) *q++ = ~bitmap[y * 60 + x];
+        for (int x = 0; x < bw; x++) *q++ = ~shown.mono[y * bw + x];
     }
     snprintf(path, sizeof path, "%s/room%02d-mac.png", dir, n);
-    write_png(path, 480, 256, 1, 0, NULL, 0, raw, q - raw);
+    write_png(path, shown.mono_w, shown.mono_h, 1, 0, NULL, 0, raw, q - raw);
 }
 
 /* picture_show: a room's picture is to be shown (flag 0: only note if it's the current one) */
@@ -228,5 +302,5 @@ void picture_close(void)  /* jt_34 */
     pending = -1;
     if (i < 0 || n == last) return;
     last = n;
-    if (draw(i)) platform_picture(n, &colour[0][0], bitmap);
+    if (draw(i)) platform_picture(n, &shown);
 }

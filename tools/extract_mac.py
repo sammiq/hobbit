@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
-"""Make the port's data directory from your own copy of the Mac Hobbit 1.1 disk.
+"""Make the port's data from your own copy of a Mac game disk.
 
   extract_mac.py DISK_IMAGE [OUTDIR]       (OUTDIR defaults to data)
 
 DISK_IMAGE is the 800K Mac floppy as a raw HFS volume (a .dsk / .img / .hfs file;
-a DiskCopy 4.2 image is accepted too). Writes:
-  OUTDIR/Hobbit.data                        the application's data fork (database,
-                                            title screen, pictures)
-  OUTDIR/CODE_1.bin, CODE_2.bin, CODE_256.bin, CODE_257.bin
-                                            resources from its resource fork
+a DiskCopy 4.2 image is accepted too). The games it knows:
+  The Hobbit 1.1                        -> OUTDIR/hobbit
+  The Fellowship of the Ring, parts 1, 2 -> OUTDIR/fellowship1, OUTDIR/fellowship2
+For each game on the disk it writes, in the game's folder:
+  game.data                             the application's data fork (database,
+                                        title screen, pictures)
+  CODE_1.bin, CODE_2.bin, CODE_256.bin, CODE_257.bin
+                                        resources from its resource fork
 Only the Python standard library is needed.
 """
 import os, struct, sys
 
 NEED = [(b'CODE', 1), (b'CODE', 2), (b'CODE', 256), (b'CODE', 257)]
+# each application's signature resource (its creator code)
+GAMES = {b'HOBB': 'hobbit', b'FOR1': 'fellowship1', b'FOR2': 'fellowship2'}
+OTHERS = {b'LOR2': 'The Shadows of Mordor'}
 
 
 def volume(raw):
@@ -95,19 +101,25 @@ def main():
         raise SystemExit(__doc__)
     out = sys.argv[2] if len(sys.argv) > 2 else 'data'
     hfs = HFS(volume(open(sys.argv[1], 'rb').read()))
+    found = 0
     for name, ftype, creator, data, rsrc in hfs.files():
         if ftype != b'APPL':
             continue
-        res = resources(rsrc())
-        if not all(k in res for k in NEED):
+        if creator in OTHERS:
+            print('"%s": %s is not supported (yet)' % (name, OTHERS[creator]))
             continue
-        os.makedirs(out, exist_ok=True)
-        open(os.path.join(out, 'Hobbit.data'), 'wb').write(data())
+        res = resources(rsrc())
+        if creator not in GAMES or not all(k in res for k in NEED):
+            continue
+        d = os.path.join(out, GAMES[creator])
+        os.makedirs(d, exist_ok=True)
+        open(os.path.join(d, 'game.data'), 'wb').write(data())
         for typ, rid in NEED:
-            open(os.path.join(out, '%s_%d.bin' % (typ.decode(), rid)), 'wb').write(res[typ, rid])
-        print('"%s": wrote Hobbit.data and the CODE resources to %s' % (name, out))
-        return
-    raise SystemExit('no Hobbit application found on this disk')
+            open(os.path.join(d, '%s_%d.bin' % (typ.decode(), rid)), 'wb').write(res[typ, rid])
+        print('"%s": wrote game.data and the CODE resources to %s' % (name, d))
+        found += 1
+    if not found:
+        raise SystemExit('no game this port knows was found on this disk')
 
 
 if __name__ == '__main__':

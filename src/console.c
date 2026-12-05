@@ -1,7 +1,7 @@
 /* Mac Hobbit 1.1 port: the console front end (platform.h) on stdin/stdout.
  *
  * Options: -p dir  save each room picture shown to dir (default "pictures") as
- *                  roomNN.png (Spectrum colours) and roomNN-mac.png (as the Mac drew it)
+ *                  roomNN.png (its own colours) and roomNN-mac.png (as the Mac drew it)
  *          -n      don't save pictures
  */
 #include <stdio.h>
@@ -81,13 +81,13 @@ int platform_ask_yes(const char *question)
     }
 }
 
-void platform_ask_file(const char *question, char *buf, int n)
+void platform_ask_file(const char *question, const char *deflt, char *buf, int n)
 {
-    printf("%s (hobbit.sav): ", question);
+    printf("%s (%s): ", question, deflt);
     fflush(stdout);
     if (!fgets(buf, n, stdin)) buf[0] = 0;
     buf[strcspn(buf, "\r\n")] = 0;
-    if (!buf[0]) snprintf(buf, n, "hobbit.sav");
+    if (!buf[0]) snprintf(buf, n, "%s", deflt);
 }
 
 void platform_wait_key(void)
@@ -98,9 +98,11 @@ void platform_wait_key(void)
     if (!fgets(line, sizeof line, stdin)) exit(0);
 }
 
-void platform_picture(int room, const uint8_t *pixels, const uint8_t *mono)
+void platform_title(const char *title) { (void)title; }
+
+void platform_picture(int room, const struct picture *p)
 {
-    (void)pixels; (void)mono;
+    (void)p;
     if (!picdir) return;
     picture_save(picdir, room);
     snprintf(note, sizeof note, "[picture: %s/room%02d.png]\n", picdir, room);

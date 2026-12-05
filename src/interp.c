@@ -343,8 +343,8 @@ cont:
         case 0x15F: game->xlat = off2ptr(AW); break;
         case 0x160: mode = 2; break;
         case 0x161: mode = 1; break;
-        case 0x162: ui_hook_54(off2ptr(AW)); break;
-        case 0x163: ui_hook_55(off2ptr(AW)); break;
+        case 0x162: ui_save_ending(off2ptr(AW)); break;   /* Fellowship part 1 */
+        case 0x163: ui_load_ending(off2ptr(AW)); break;   /* part 2 */
         case 0x164: fail_actor(); break;
         case 0x165: game->quit = A; break;
         case 0x166: game->skip_rest = 1; break;

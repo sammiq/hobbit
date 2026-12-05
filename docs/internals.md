@@ -4,7 +4,7 @@
 
 The program's globals are one C struct, `struct game` (`game.h`), reached as
 `game->quit`, `game->ctx`, `game->actors[i].main`. Each field's comment gives
-the Mac global it replaces (`DAT_000xxxxx`, its address in the Mac program). `game.c`
+the Mac global it replaces (`DAT_000xxxxx`, its address in the Mac *Hobbit*). `game.c`
 pairs every field with that address and copies the start-up values from CODE 256,
 so nothing is hard-coded.
 
@@ -24,7 +24,7 @@ bytes, and the bytecode's own peek/poke opcodes.
 | address in `M[]` | contents |
 |---|---|
 | `0x10000`, `0x17000` | CODE 1 and 2, for their constants (built-in messages, the words the program looks up) |
-| `0x15138` | CODE 256 with its relocations: read once by `game_init` (and for the picture dither tables) |
+| below `0x16000` (A5) | CODE 256 with its relocations (from `0x15138` in *The Hobbit*): read once by `game_init` (and for the picture dither tables) |
 | `0x20000` | the 32000-byte database buffer |
 | `0x28000` | work buffers: decoded word, output line, last input line |
 
@@ -34,19 +34,42 @@ jump-table entry NN, `FUN_000xxxxx` / `f_xxxxx` a function at that address).
 
 | file | contents |
 |---|---|
-| `db.c` | start-up data, RNG, heap allocator, dynamic strings, database loader, save/restore |
+| `db.c` | start-up data, RNG, heap allocator, dynamic strings, database loader, save/restore, endings |
 | `interp.c` | actor contexts, the turn loop, the bytecode interpreter |
 | `actions.c` | the action machinery (matching objects to actions, pre-checks), failure messages, reactions |
 | `text.c` | dictionary lookup, word decoding, the token-string printer, word wrap |
 | `objects.c` | rooms, the object tree, visibility |
 | `parser.c` | line input, tokenizer, parser, compiler from a command to bytecode |
-| `pictures.c` | room pictures: index, decoding, the Mac's dithered drawing, a small PNG writer |
+| `pictures.c` | room pictures (both formats): index, decoding, the Mac's dithered drawing, a small PNG writer |
 | `platform.h` | what a front end provides: text, line input, prompts, pictures |
 | `console.c` | the console front end |
 | `sdl.c` | the SDL3 front end |
-| `game.h`, `game.c` | `struct game`, the global state, and its initial values |
+| `game.h`, `game.c` | `struct game`, the global state, and its initial values; the games (`struct profile`) |
 | `records.h` | named fields and flag bits of the data records |
 | `main.c` | `CODE1_start`'s main loop, passing the Mac UI's calls to the front end |
+
+## The games
+
+*The Fellowship of the Ring* (parts 1 and 2) is the same program as *The Hobbit*.
+Its interpreter is the same, instruction for instruction, and so are its opcodes,
+parser, text code and CODE 1 constants. What differs, in `struct profile` (`game.c`):
+
+- **Which game:** `mem_init` recognises it by the sizes of CODE 1 and 2.
+- **Globals:** the A5 globals area is a few bytes larger (`globals`), and some
+  globals are elsewhere. `gaddr` turns a *Hobbit* address into the game's, by
+  ranges found by comparing the A5 references at matching instructions of the
+  two programs. The start-up values themselves are the same.
+- **Actors:** up to 31 (`MAX_ACTORS`).
+- **Pictures:** C64 multicolour character screens instead of Spectrum-style ones
+  (`pictures.c`), with their own dither tables (`dither`).
+- **Endings:** opcodes 0x162 and 0x163, which do nothing in *The Hobbit*. Part 1's
+  ending saves the state of a list of objects, the hobbits and what they carry
+  (`ending_write`). Part 2 starts from that file if the player wants (`ending_read`).
+  The file begins with the `V_END_SIGNATURE` variable's 5 bytes, and part 2
+  checks them against its `V_START_SIGNATURE`.
+
+The start dialog's character buttons are left out: they only type the chosen names
+in answer to the game's own question, which the player types instead.
 
 ## Where it came from
 

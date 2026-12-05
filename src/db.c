@@ -27,10 +27,13 @@ static void load_file(const char *dir, const char *name, addr at, long max)
  * group is a count (minus one) followed by A5-relative longs. */
 void mem_init(const char *resdir)
 {
+    profile = identify_game(resdir);
+    if (!profile) fatal("These files aren't from a game this program knows "
+                        "(The Hobbit 1.1, The Fellowship of the Ring parts 1 and 2).");
     memset(M, 0, sizeof M);
     load_file(resdir, "CODE_1.bin", 0x10000, 0x7000);
     load_file(resdir, "CODE_2.bin", 0x17000, 0x6000);
-    load_file(resdir, "CODE_256.bin", 0x15138, 0xEC8);
+    load_file(resdir, "CODE_256.bin", A5 - profile->globals, profile->globals);
     uint8_t rel[256];
     char path[1024];
     snprintf(path, sizeof path, "%s/CODE_257.bin", resdir);
@@ -39,13 +42,13 @@ void mem_init(const char *resdir)
     size_t n = fread(rel, 1, sizeof rel, f);
     fclose(f);
     size_t p = 0;
-    static const uint32_t base[2] = { 0x16000, 0x10004 };
+    static const uint32_t base[2] = { A5, 0x10004 };
     for (int g = 0; g < 2 && p + 4 <= n; g++) {
         int32_t cnt = rel[p] << 24 | rel[p+1] << 16 | rel[p+2] << 8 | rel[p+3];
         p += 4;
         for (int i = 0; i <= cnt && p + 4 <= n; i++, p += 4) {
             int32_t off = rel[p] << 24 | rel[p+1] << 16 | rel[p+2] << 8 | rel[p+3];
-            addr a = 0x16000 + off;
+            addr a = A5 + off;
             wl(a, rl(a) + base[g]);
         }
     }
@@ -361,6 +364,61 @@ int game_restore(const char *name)
     if (ok) {
         fseek(f, 0, SEEK_SET);
         ok = save_parts(f, 0);
+    }
+    fclose(f);
+    return ok;
+}
+
+/* ---- endings (The Fellowship of the Ring) ----
+ * At its end part 1 saves the state of a list of objects (the hobbits and what
+ * they carry), and part 2 can start from that file: opcodes 0x162 and 0x163,
+ * which do nothing in The Hobbit. The list is a dynamic string of object
+ * numbers, ending with a 0. The file holds the V_END_SIGNATURE variable's 5
+ * bytes, then for each object 3 bytes: where it is (a room, or the position in
+ * the list of the object it is in), its flags and status; and unless it is an
+ * alias 4 more, bytes 5, 6, 8 and 10 of its record. */
+int ending_write(const char *name, addr list)  /* Fellowship's jt_57 */
+{
+    uint8_t buf[400];
+    int n = 0;
+    for (addr p = list + 2; rb(p) && n + 7 <= (int)sizeof buf; p++) {
+        int o = rb(p);
+        addr r = OBJ(o);
+        buf[n++] = container_of(o) == 0xFF ? rb(r) : str_index(list, rb(r));
+        buf[n++] = rb(r + 1);
+        buf[n++] = rb(r + 4);
+        if (!is_alias(o)) {
+            buf[n++] = rb(r + 5); buf[n++] = rb(r + 6);
+            buf[n++] = rb(r + 8); buf[n++] = rb(r + 10);
+        }
+    }
+    FILE *f = fopen(name, "wb");
+    if (!f) return 0;
+    int ok = fwrite(M + game->var[V_END_SIGNATURE], 1, 5, f) == 5 && fwrite(buf, 1, n, f) == (size_t)n;
+    return fclose(f) == 0 && ok;
+}
+
+/* 1 loaded, 0 can't read the file, -1 not an ending this game starts from */
+int ending_read(const char *name, addr list)  /* Fellowship's jt_58 */
+{
+    FILE *f = fopen(name, "rb");
+    if (!f) return 0;
+    uint8_t sig[5], b[4];
+    int ok = fread(sig, 1, 5, f) == 5;
+    if (ok && memcmp(sig, M + game->var[V_START_SIGNATURE], 5) != 0) ok = -1;
+    for (addr p = list + 2; ok == 1 && rb(p); p++) {
+        int o = rb(p);
+        addr r = OBJ(o);
+        if (fread(b, 1, 3, f) != 3) { ok = 0; break; }
+        wb(r + 1, (b[1] & OF_RELATION) + (rb(r + 1) & ~OF_RELATION));
+        if (b[1] & OF_IN_ROOM) move_to_room(o, b[0]);
+        else move_into_object(o, rb(list + 2 + b[0]));
+        wb(r + 1, b[1]);
+        wb(r + 4, b[2]);
+        if (!is_alias(o)) {
+            if (fread(b, 1, 4, f) != 4) { ok = 0; break; }
+            wb(r + 5, b[0]); wb(r + 6, b[1]); wb(r + 8, b[2]); wb(r + 10, b[3]);
+        }
     }
     fclose(f);
     return ok;

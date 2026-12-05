@@ -11,6 +11,7 @@
  * returns 0 on failure */
 int platform_init(int *argc, char **argv);
 void platform_quit(void);
+void platform_title(const char *title);             /* the game's name, once it is known */
 
 /* the game's text, a wrapped line or "\n" at a time (the game wraps at
  * platform_columns() columns) */
@@ -23,13 +24,19 @@ int platform_readline(const char *prompt, char *buf, int n, int timeout);
 
 void platform_wait_key(void);                      /* "press a key" */
 int platform_ask_yes(const char *question);         /* 1 yes, 0 no */
-void platform_ask_file(const char *question, char *buf, int n);   /* "Save as": a file name, "" if none */
+/* "Save as": a file name (deflt if none is typed), or "" to cancel */
+void platform_ask_file(const char *question, const char *deflt, char *buf, int n);
 void platform_message(const char *text);            /* a note, e.g. "Couldn't save" */
 
-/* a room picture to show: pixels, 240 x 128 Spectrum colours 0-15, row by row
- * (spectrum_rgb has their RGB values); mono, the 480 x 256 black and white
- * picture the Mac drew from it, 60 bytes a row, a set bit black */
-void platform_picture(int room, const uint8_t *pixels, const uint8_t *mono);
-
-extern const uint8_t spectrum_rgb[16][3];
+/* a room picture: in its own colours (The Hobbit's 240 x 128 in Spectrum
+ * colours, Fellowship's 192 x 160 in C64 colours), and as the Mac drew it in
+ * black and white (480 x 256 or 384 x 320) */
+struct picture {
+    int w, h;
+    const uint8_t *pixels;          /* w * h colour numbers 0-15, row by row */
+    const uint8_t (*rgb)[3];        /* the colours' RGB values */
+    int mono_w, mono_h;
+    const uint8_t *mono;            /* mono_w / 8 bytes a row, a set bit black */
+};
+void platform_picture(int room, const struct picture *p);
 #endif
